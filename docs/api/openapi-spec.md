@@ -11,12 +11,16 @@ info:
     REST API for the Wizard card game platform.
     All endpoints are prefixed with /api/v1.
     Authentication uses HTTP-only session cookies.
+    Every POST, PUT, PATCH and DELETE must send Content-Type: application/json,
+    including requests with no body; any other type (or none) gets
+    415 UNSUPPORTED_MEDIA_TYPE before the route runs (CSRF defence, see
+    docs/architecture/security.md).
     Real-time game events are handled via Socket.io (not documented here).
 
 servers:
   - url: https://yourdomain.com/api/v1
     description: Production
-  - url: http://localhost:3001/api/v1
+  - url: http://localhost:3000/api/v1
     description: Local development
 
 components:
@@ -2031,7 +2035,7 @@ All error responses use the `Error` schema: `{ code: string, message: string, de
 | 409 | `USERNAME_TAKEN` | Username is already registered. |
 | 409 | `ROOM_FULL` | Room has reached its player or spectator limit. |
 | 413 | `PAYLOAD_TOO_LARGE` | Request body is over the JSON body size limit (100 KB). |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | Request body uses an unsupported content encoding or charset. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | A `POST`, `PUT`, `PATCH` or `DELETE` did not send `Content-Type: application/json` (required even with no body), or the body uses an unsupported content encoding or charset. |
 | 422 | `INVITE_INVALID` | Invite code not found, expired, or already redeemed. |
 | 429 | `RATE_LIMITED` | Too many requests. Applies to auth endpoints, failed `currentPassword` attempts on `PATCH /users/me`, and bug report endpoints. |
 | 500 | `INTERNAL_ERROR` | Unexpected server error. Includes a `traceId` field in `details` for correlation with logs. |

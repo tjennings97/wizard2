@@ -1,6 +1,5 @@
-import request from 'supertest';
 import { db } from '../db/knex';
-import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser } from '../test/helpers';
+import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 import { registry } from './registry';
 
 /**
@@ -32,7 +31,7 @@ afterEach(() => {
   clients = [];
 });
 
-const api = () => request(server.app);
+const api = () => jsonApi(server.app);
 
 /** The current value of one series (labels must match exactly, apart from the default labels). */
 async function value(name: string, labels: Record<string, string> = {}): Promise<number> {

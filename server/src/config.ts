@@ -9,6 +9,36 @@ const NODE_ENVS = ['development', 'production', 'test'] as const;
 
 type NodeEnv = (typeof NODE_ENVS)[number];
 
+/**
+ * Request counts per window for the REST rate limits (docs/architecture/security.md §6).
+ * Each can be raised with an optional env var; these values are the defaults and the minimums,
+ * so a misconfigured environment can never run with weaker brute-force protection than §6 sets.
+ * Windows are fixed (see server/src/auth/rateLimits.ts).
+ */
+export const RATE_LIMIT_DEFAULTS = {
+  /** POST /auth/login, per IP per 15 minutes. */
+  login: 10,
+  /** POST /auth/register, per IP per hour. */
+  register: 5,
+  /** POST /auth/reset-password, per IP per hour. */
+  resetPassword: 5,
+  /** POST /bug-reports, per user per hour. */
+  bugReports: 10,
+  /** PATCH /users/me wrong-password (401) responses, per IP per 15 minutes. */
+  currentPassword: 10,
+} as const;
+
+export type RateLimits = { -readonly [K in keyof typeof RATE_LIMIT_DEFAULTS]: number };
+
+/** Env var for each limit. */
+export const RATE_LIMIT_ENV_VARS: { [K in keyof RateLimits]: string } = {
+  login: 'RATE_LIMIT_LOGIN',
+  register: 'RATE_LIMIT_REGISTER',
+  resetPassword: 'RATE_LIMIT_RESET_PASSWORD',
+  bugReports: 'RATE_LIMIT_BUG_REPORTS',
+  currentPassword: 'RATE_LIMIT_CURRENT_PASSWORD',
+};
+
 export interface Config {
   databaseUrl: string;
   sessionSecret: string;
@@ -20,6 +50,25 @@ export interface Config {
   corsOrigin: string;
   /** Number of reverse-proxy hops to trust for the client IP (Express `trust proxy`). */
   trustProxyHops: number;
+  /** REST rate-limit counts; see RATE_LIMIT_DEFAULTS. */
+  rateLimits: RateLimits;
+}
+
+function loadRateLimits(env: NodeJS.ProcessEnv): RateLimits {
+  const limits = { ...RATE_LIMIT_DEFAULTS } as RateLimits;
+  for (const key of Object.keys(RATE_LIMIT_DEFAULTS) as (keyof RateLimits)[]) {
+    const name = RATE_LIMIT_ENV_VARS[key];
+    // Blank counts as unset, like TRUST_PROXY_HOPS.
+    const raw = env[name]?.trim();
+    if (!raw) continue;
+    const value = Number(raw);
+    const min = RATE_LIMIT_DEFAULTS[key];
+    if (!Number.isInteger(value) || value < min) {
+      throw new Error(`Invalid ${name} "${env[name]}". Expected an integer of at least ${min} (docs/architecture/security.md §6).`);
+    }
+    limits[key] = value;
+  }
+  return limits;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     isProduction: nodeEnv === 'production',
     corsOrigin: nodeEnv === 'production' ? appOrigin! : 'http://localhost:5173',
     trustProxyHops,
+    rateLimits: loadRateLimits(env),
   };
 }
 

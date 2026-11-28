@@ -4,7 +4,7 @@ import { hashSecret } from '../auth/credentials';
 import type { InvalidationReason } from '../auth/sessionEvents';
 import { userEvents } from '../auth/userEvents';
 import * as socketAuth from './auth';
-import { connect, connectReady, cookieFor, createUser, resetDb, sleep, startServer, TEST_AVATAR, type TestClient, type TestUser } from '../test/helpers';
+import { connect, connectReady, cookieFor, createUser, resetDb, sleep, startServer, TEST_AVATAR, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 let server: Awaited<ReturnType<typeof startServer>>;
 let clients: TestClient[] = [];
@@ -32,7 +32,7 @@ async function online(user: TestUser): Promise<TestClient> {
   return c;
 }
 
-const api = () => request(server.app);
+const api = () => jsonApi(server.app);
 
 async function openRoom(host: TestUser): Promise<string> {
   const res = await api().post('/api/v1/rooms').set('Cookie', host.cookie).expect(201);
@@ -584,7 +584,7 @@ describe('room inactivity timeout', () => {
     await a.waitFor('lobby_snapshot');
     await b.waitFor('lobby_snapshot');
 
-    const res = await request(fast.app).post('/api/v1/rooms').set('Cookie', ann.cookie).expect(201);
+    const res = await jsonApi(fast.app).post('/api/v1/rooms').set('Cookie', ann.cookie).expect(201);
     const closed = await a.waitFor('room_closed', () => true, { timeoutMs: 2000 });
     expect(closed.payload).toEqual({ room_id: res.body.id, reason: 'inactivity' });
     await a.waitFor('lobby_snapshot', () => true, { from: closed.index });
@@ -603,7 +603,7 @@ describe('host disconnects from an open room', () => {
   });
   beforeEach(() => fast.rooms.stop());
 
-  const fastApi = () => request(fast.app);
+  const fastApi = () => jsonApi(fast.app);
   /** The client has its snapshot slightly before the server finishes placing the socket. */
   async function awayTimerCleared(userId: string): Promise<boolean> {
     for (let i = 0; i < 50 && fast.rooms.hasAwayTimer(userId); i++) await sleep(10);

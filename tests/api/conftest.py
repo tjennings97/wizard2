@@ -66,6 +66,17 @@ class Api(requests.Session):
         if url.startswith("/"):
             url = BASE_URL + url
         kwargs.setdefault("timeout", 15)
+        # The API refuses non-JSON state-changing requests (415), bodyless ones included, so
+        # send the JSON content type the real client sends. A test that passes its own
+        # Content-Type (or data=/files=) keeps it.
+        # (Session.post and friends always pass data=None, so check for a value, not the key.)
+        if method.upper() in ("POST", "PUT", "PATCH", "DELETE") and all(
+            kwargs.get(k) is None for k in ("data", "files")
+        ):
+            headers = dict(kwargs.get("headers") or {})
+            if not any(h.lower() == "content-type" for h in headers):
+                headers["Content-Type"] = "application/json"
+            kwargs["headers"] = headers
         return super().request(method, url, *args, **kwargs)
 
 

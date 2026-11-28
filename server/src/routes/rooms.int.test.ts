@@ -1,7 +1,6 @@
-import request from 'supertest';
 import { randomUUID } from 'crypto';
 import { db } from '../db/knex';
-import { createUser, resetDb, sleep, startServer, type TestUser } from '../test/helpers';
+import { createUser, resetDb, sleep, startServer, type TestUser, jsonApi } from '../test/helpers';
 
 let server: Awaited<ReturnType<typeof startServer>>;
 
@@ -18,7 +17,7 @@ beforeEach(async () => {
   await resetDb();
 });
 
-const api = () => request(server.app);
+const api = () => jsonApi(server.app);
 
 async function openRoom(host: TestUser, body?: object) {
   const res = await api().post('/api/v1/rooms').set('Cookie', host.cookie).send(body ?? {});
@@ -426,7 +425,7 @@ describe('room inactivity timeout', () => {
 
   it('closes an unstarted room when the timer fires', async () => {
     const host = await createUser('Host');
-    const res = await request(fast.app).post('/api/v1/rooms').set('Cookie', host.cookie).expect(201);
+    const res = await jsonApi(fast.app).post('/api/v1/rooms').set('Cookie', host.cookie).expect(201);
     expect(fast.rooms.hasTimeout(res.body.id)).toBe(true);
     await sleep(600);
     const row = await db('rooms').where({ id: res.body.id }).first();
@@ -437,7 +436,7 @@ describe('room inactivity timeout', () => {
 
   it('leaves a room alone if its game started before the timer fired', async () => {
     const host = await createUser('Host');
-    const res = await request(fast.app).post('/api/v1/rooms').set('Cookie', host.cookie).expect(201);
+    const res = await jsonApi(fast.app).post('/api/v1/rooms').set('Cookie', host.cookie).expect(201);
     await setRoomState(res.body.id, 'in_progress');
     await sleep(600);
     const row = await db('rooms').where({ id: res.body.id }).first();

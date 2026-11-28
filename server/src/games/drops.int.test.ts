@@ -1,8 +1,7 @@
-import request from 'supertest';
 import { db } from '../db/knex';
 import { Card, Deck, type DeckFactory } from '../engine';
 import { abandonInProgressGames } from './queries';
-import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser } from '../test/helpers';
+import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 /**
  * Disconnects, reconnects with replay, quits, timeouts, player drops, the game time limit and the
@@ -83,7 +82,7 @@ async function startTable(
   srv: typeof server,
   { players = 3, spectators = 0, config = {} }: { players?: number; spectators?: number; config?: object } = {},
 ): Promise<Table> {
-  const api = request(srv.app);
+  const api = jsonApi(srv.app);
   const ps = await Promise.all(Array.from({ length: players }, (_, i) => createUser(`P${i + 1}`)));
   const ss = await Promise.all(Array.from({ length: spectators }, (_, i) => createUser(`S${i + 1}`)));
   const created = await api.post('/api/v1/rooms').set('Cookie', ps[0].cookie).send({ config }).expect(201);
@@ -97,7 +96,7 @@ async function startTable(
   return { roomId, gameId: srv.games.gameIdFor(roomId)!, players: ps, pc, spectators: ss, sc };
 }
 
-const api = () => request(server.app);
+const api = () => jsonApi(server.app);
 const leave = (t: Table, i: number) => api().post(`/api/v1/rooms/${t.roomId}/leave`).set('Cookie', t.players[i].cookie).expect(204);
 const after = (c: TestClient, from: number) => c.log.filter((e) => e.index >= from).map((e) => [e.event, e.seq]);
 

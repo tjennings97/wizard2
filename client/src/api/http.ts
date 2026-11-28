@@ -38,7 +38,9 @@ export async function apiFetch<T>(path: string, { method = 'GET', body, ignoreSe
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'include',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    // The server refuses any non-GET request that is not JSON, body or not (CSRF defence:
+    // docs/architecture/security.md §8), so every POST, PATCH and DELETE says it is JSON.
+    headers: method === 'GET' ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;

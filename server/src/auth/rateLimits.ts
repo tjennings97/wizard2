@@ -1,11 +1,13 @@
 import rateLimit, { type Options } from 'express-rate-limit';
+import { config } from '../config';
 import { requestTraceId } from '../http/trace';
 import { logger } from '../logger';
 import { rateLimitHitsTotal } from '../metrics/registry';
 
 /**
  * Per-IP limits on auth endpoints, from §6 of docs/architecture/security.md.
- * State is in memory, which is correct for the single Railway instance.
+ * State is in memory, which is correct for the single Railway instance. Counts come from
+ * config.rateLimits (optional RATE_LIMIT_* env vars; the §6 values are defaults and minimums).
  */
 function authLimiter(
   name: string,
@@ -32,19 +34,19 @@ const MINUTE = 60 * 1000;
 
 export const loginLimiter = authLimiter(
   'login',
-  10,
+  config.rateLimits.login,
   15 * MINUTE,
   'Too many login attempts. Please try again later.',
 );
 export const registerLimiter = authLimiter(
   'register',
-  5,
+  config.rateLimits.register,
   60 * MINUTE,
   'Too many registration attempts. Please try again later.',
 );
 export const resetPasswordLimiter = authLimiter(
   'reset-password',
-  5,
+  config.rateLimits.resetPassword,
   60 * MINUTE,
   'Too many password reset attempts. Please try again later.',
 );
@@ -56,7 +58,7 @@ export const resetPasswordLimiter = authLimiter(
  */
 export const bugReportLimiter = rateLimit({
   windowMs: 60 * MINUTE,
-  limit: 10,
+  limit: config.rateLimits.bugReports,
   standardHeaders: 'draft-7',
   legacyHeaders: true,
   keyGenerator: (req) => `user:${req.user?.id ?? ''}`,
@@ -74,7 +76,7 @@ export const bugReportLimiter = rateLimit({
  */
 export const currentPasswordLimiter = authLimiter(
   'users-me-current-password',
-  10,
+  config.rateLimits.currentPassword,
   15 * MINUTE,
   'Too many incorrect password attempts. Please try again later.',
   {
