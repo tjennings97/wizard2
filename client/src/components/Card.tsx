@@ -16,9 +16,9 @@ export function cardKey(card: CardData, i: number): string {
 }
 
 /**
- * One playing card, drawn in CSS and text only (docs/design/ui-foundation.md, "Card"): cream stock,
+ * One playing card, drawn in CSS and text only (docs/design/ui-foundation.md, "Card"): vellum stock,
  * the suit in the top-left and bottom-right corners, the rank large in the centre. Wizards have a
- * gold border and Jesters a violet one, each labelled in Cinzel (the label drops on small cards).
+ * gilt ring and Jesters a crimson one, each labelled in Cinzel (the label drops on small cards).
  */
 export function Card({ card, size = 'normal' }: { card: CardData; size?: 'normal' | 'small' }) {
   const red = card.suit === 'hearts' || card.suit === 'diamonds';
@@ -53,7 +53,7 @@ export function Card({ card, size = 'normal' }: { card: CardData; size?: 'normal
   );
 }
 
-/** The back of a card (dark green CSS pattern, no image). */
+/** The back of a card (royal blue with a gold lozenge pattern, CSS only). */
 export function CardBack({ size = 'normal' }: { size?: 'normal' | 'small' }) {
   return <span className={`playing-card back ${size}`} aria-hidden="true" />;
 }
