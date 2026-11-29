@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'net';
 import { randomUUID } from 'crypto';
 import { sign } from 'cookie-signature';
+import supertest from 'supertest';
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client';
 import { config } from '../config';
 import { db } from '../db/knex';
@@ -8,6 +9,26 @@ import { rotateSession, SESSION_COOKIE } from '../auth/sessions';
 import { SESSION_MAX_LIFETIME_MS } from '../auth/sessionPolicy';
 import { buildServer, type BuildServerOptions } from '../server';
 import type { AvatarConfig } from '../shared/avatar';
+
+/**
+ * supertest for the app, sending `Content-Type: application/json` on POST, PUT, PATCH and DELETE
+ * as the real client does: the API refuses non-JSON state-changing requests, bodyless ones
+ * included (requireJsonContentType). A test can still override the type with `.type()`/`.set()`.
+ */
+export function jsonApi(app: Parameters<typeof supertest>[0]) {
+  const agent = supertest(app);
+  const json = (method: 'post' | 'put' | 'patch' | 'delete') => (url: string) =>
+    agent[method](url).set('Content-Type', 'application/json');
+  // Only these methods, so no alias (supertest's del, for one) can slip past without the header.
+  return {
+    get: (url: string) => agent.get(url),
+    post: json('post'),
+    put: json('put'),
+    patch: json('patch'),
+    delete: json('delete'),
+    del: json('delete'),
+  };
+}
 
 /** The avatar every user from createUser gets. */
 export const TEST_AVATAR: AvatarConfig = { head: 'head-02', skin: 'skin-04', face: 'face-01', hair: 'hair-07' };

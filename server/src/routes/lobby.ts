@@ -1,10 +1,11 @@
 import { Router } from 'express';
+import { jsonRouter } from '../http/security';
 import { requireAuth } from '../auth/middleware';
 import { asyncHandler } from '../http/asyncHandler';
 import { listLobbyRooms, type PresenceSource } from '../rooms/queries';
 
 export function createLobbyRouter(presence: PresenceSource): Router {
-  const router = Router();
+  const router = jsonRouter();
 
   // GET /lobby/rooms: open and in_progress rooms.
   router.get(

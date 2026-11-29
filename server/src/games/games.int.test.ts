@@ -1,8 +1,7 @@
-import request from 'supertest';
 import { db } from '../db/knex';
 import { Card, Deck, Game, type DeckFactory } from '../engine';
 import * as socketAuth from '../socket/auth';
-import { connect, connectReady, createUser, resetDb, sleep, startServer, TEST_AVATAR, type TestClient, type TestUser } from '../test/helpers';
+import { connect, connectReady, createUser, resetDb, sleep, startServer, TEST_AVATAR, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 /**
  * The next test's decks, by round number. Unset rounds get a fixed deck whose flip is a suited
@@ -43,7 +42,7 @@ afterEach(() => {
   clients = [];
 });
 
-const api = () => request(server.app);
+const api = () => jsonApi(server.app);
 const S = (suit: 'hearts' | 'diamonds' | 'spades' | 'clubs', rank: number) => Card.suited(suit, rank);
 const W = () => Card.wizard();
 const J = () => Card.jester();
@@ -475,7 +474,7 @@ describe('session refresh on game actions', () => {
     const throttled = await startServer({ deckFactory, sessionRecheckMs: 60_000 });
     try {
       const ps = await Promise.all([createUser('A'), createUser('B'), createUser('C')]);
-      const local = request(throttled.app);
+      const local = jsonApi(throttled.app);
       const { body } = await local.post('/api/v1/rooms').set('Cookie', ps[0].cookie).send({}).expect(201);
       for (const p of ps.slice(1)) await local.post(`/api/v1/rooms/${body.id}/join`).set('Cookie', p.cookie).send({ role: 'player' });
       const cs = await Promise.all(ps.map((p) => connectReady(throttled.url, p.cookie)));

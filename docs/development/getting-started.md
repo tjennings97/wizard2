@@ -66,7 +66,8 @@ Then edit `.env` and set these values:
 | `PROMETHEUS_TOKEN` | yes | Bearer token for `/api/v1/metrics` | any string locally |
 | `NODE_ENV` | yes | `development`, `production`, or `test` | `development` |
 | `PORT` | no | HTTP port for the server | `3000` (default) |
-| `APP_ORIGIN` | production only | The one origin CORS allows in production, e.g. `https://wizard.example.com` (no path). Outside production, CORS allows only `http://localhost:5173`. | leave unset |
+| `APP_ORIGIN` | production only | The one origin CORS allows in production, e.g. `https://wizard.example.com` (no path; must be `https://`). Outside production, CORS allows only `http://localhost:5173`. | leave unset |
+| `RATE_LIMIT_LOGIN`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_RESET_PASSWORD`, `RATE_LIMIT_BUG_REPORTS`, `RATE_LIMIT_CURRENT_PASSWORD` | no | Raise a REST rate limit's request count (security.md §6). The defaults are also the minimums: a lower or non-integer value stops the server from starting. | leave unset |
 | `TRUST_PROXY_HOPS` | no | Reverse-proxy hops to trust for the client IP, which auth rate limiting keys on. Defaults to `1` in production (Railway's proxy) and `0` elsewhere. | leave unset; `1` when running the API tests |
 
 `.env` is git-ignored, so never commit it. If you add a new required variable, add it to both `server/src/config.ts` and `.env.example`.
@@ -218,11 +219,11 @@ Each test sends a random client IP, so you can rerun the suite without restartin
 
 ```bash
 npm run build
-NODE_ENV=production npm start
+NODE_ENV=development npm start
 # open http://localhost:3000
 ```
 
-In production, one Express process serves the React build, the REST API, and WebSockets on a single port, which matches the Railway setup.
+In production, one Express process serves the React build, the REST API, and WebSockets on a single port, which matches the Railway setup. Locally, run the build with `NODE_ENV=development`: `NODE_ENV=production` requires an `https://` `APP_ORIGIN` and sends HSTS and `upgrade-insecure-requests`, so a browser on plain `http://localhost` cannot load it.
 
 ---
 

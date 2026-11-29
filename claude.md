@@ -173,7 +173,9 @@ Key schema notes:
 - Game actions: server validates acting user is current player, it's their turn, action is legal
 - `/metrics`: bearer token protected, not publicly accessible
 - Admin routes: role-check middleware (`req.user.role === 'admin'`)
-- Rate limiting: `express-rate-limit` on auth endpoints
+- Rate limiting: `express-rate-limit` on auth endpoints; counts raisable via optional `RATE_LIMIT_*` env vars (defaults are the minimums)
+- Headers: `helmet` (CSP for the Vite bundle, Google Fonts and the same-origin socket); HSTS in production only
+- CSRF: `SameSite=Strict` cookie + single-origin CORS + every `POST`/`PUT`/`PATCH`/`DELETE` route must be `Content-Type: application/json` (`415` otherwise, bodyless requests included); build API routers with `jsonRouter()`; no CSRF tokens
 - Secrets: environment variables only; never committed; `config.ts` validates all required vars on startup and fails loudly if any are missing
 
 ## Observability

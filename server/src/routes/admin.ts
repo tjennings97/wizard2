@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { jsonRouter } from '../http/security';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { asyncHandler } from '../http/asyncHandler';
@@ -211,7 +212,7 @@ function noStore(res: Response): void {
 }
 
 export function createAdminRouter(): Router {
-  const router = Router();
+  const router = jsonRouter();
   // On each route rather than router.use, so an unknown /admin path is a plain 404 like any
   // other unknown route, not a 401 or 403.
   const admin = [requireAuth, requireAdmin];

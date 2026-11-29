@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { jsonRouter } from '../http/security';
 import { asyncHandler } from '../http/asyncHandler';
 import { db } from '../db/knex';
 import { logger } from '../logger';
@@ -18,7 +18,7 @@ import {
 import { toPublicUser, type UserRow } from '../auth/users';
 import { BodyValidator } from '../auth/validation';
 
-export const authRouter = Router();
+export const authRouter = jsonRouter();
 
 const PG_UNIQUE_VIOLATION = '23505';
 
