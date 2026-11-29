@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { jsonRouter } from '../http/security';
 import type { GameService } from '../games/service';
 import type { PresenceSource } from '../rooms/queries';
 import type { RoomService } from '../rooms/service';
@@ -20,7 +21,7 @@ export interface ApiDeps {
 }
 
 export function createApiRouter(deps: ApiDeps): Router {
-  const apiRouter = Router();
+  const apiRouter = jsonRouter();
   // markRouteBase records each router's mount path for the route label of the HTTP metrics.
   apiRouter.use(markRouteBase);
   apiRouter.use(healthRouter);

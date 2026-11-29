@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { jsonRouter } from '../http/security';
 import { db } from '../db/knex';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
@@ -12,7 +12,7 @@ import { useIssuedTraceId } from '../http/trace';
 import { toPublicUser, type UserRow } from '../auth/users';
 import { BodyValidator } from '../auth/validation';
 
-export const usersRouter = Router();
+export const usersRouter = jsonRouter();
 
 // GET /users/me, PATCH /users/me and POST /auth/logout are the only routes a user flagged for a
 // forced credential change may use (docs/architecture/security.md, CLAUDE.md "Forced credential

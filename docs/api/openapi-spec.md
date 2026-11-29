@@ -13,8 +13,10 @@ info:
     Authentication uses HTTP-only session cookies.
     Every POST, PUT, PATCH and DELETE must send Content-Type: application/json,
     including requests with no body; any other type (or none) gets
-    415 UNSUPPORTED_MEDIA_TYPE before the route runs (CSRF defence, see
-    docs/architecture/security.md).
+    415 UNSUPPORTED_MEDIA_TYPE (CSRF defence, see docs/architecture/security.md).
+    The check runs once a route has matched and before authentication: an
+    unknown path is still 404, and a non-JSON request is 415 even without a
+    session.
     Real-time game events are handled via Socket.io (not documented here).
 
 servers:
@@ -2035,7 +2037,7 @@ All error responses use the `Error` schema: `{ code: string, message: string, de
 | 409 | `USERNAME_TAKEN` | Username is already registered. |
 | 409 | `ROOM_FULL` | Room has reached its player or spectator limit. |
 | 413 | `PAYLOAD_TOO_LARGE` | Request body is over the JSON body size limit (100 KB). |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | A `POST`, `PUT`, `PATCH` or `DELETE` did not send `Content-Type: application/json` (required even with no body), or the body uses an unsupported content encoding or charset. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | A `POST`, `PUT`, `PATCH` or `DELETE` did not send `Content-Type: application/json` (required even with no body), or the body uses an unsupported content encoding or charset. Checked before authentication, so it comes before any `401`/`403`; a path that matches no route is `404`. |
 | 422 | `INVITE_INVALID` | Invite code not found, expired, or already redeemed. |
 | 429 | `RATE_LIMITED` | Too many requests. Applies to auth endpoints, failed `currentPassword` attempts on `PATCH /users/me`, and bug report endpoints. |
 | 500 | `INTERNAL_ERROR` | Unexpected server error. Includes a `traceId` field in `details` for correlation with logs. |

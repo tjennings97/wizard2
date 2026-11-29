@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { jsonRouter } from '../http/security';
 import { requireAuth, requireSessionRunway } from '../auth/middleware';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
@@ -47,7 +48,7 @@ function roomIdParam(raw: string): string {
 }
 
 export function createRoomsRouter(rooms: RoomService): Router {
-  const router = Router();
+  const router = jsonRouter();
   const isConnected = (userId: string) => rooms.isConnected(userId);
   // The request log line carries the room (a well-formed id only; anything else is a 404).
   router.param('roomId', (req, _res, next, raw: string) => {

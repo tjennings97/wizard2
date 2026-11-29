@@ -106,7 +106,7 @@ class TestSecurityHeaders:
     def test_standard_headers(self, api):
         h = api.get("/health").headers
         assert h.get("X-Content-Type-Options") == "nosniff"
-        assert h.get("X-Frame-Options") == "SAMEORIGIN"
+        assert h.get("X-Frame-Options") == "DENY"
         assert h.get("Referrer-Policy") == "no-referrer"
         assert "X-Powered-By" not in h
         csp = h["Content-Security-Policy"]
@@ -142,11 +142,23 @@ class TestJsonOnly:
         # The session survived: the same logout as JSON works.
         assert api.post("/auth/logout").status_code == 204
 
-    @pytest.mark.parametrize("method", ["PATCH", "DELETE", "PUT"])
-    def test_other_unsafe_methods_need_json(self, api, register, method):
+    @pytest.mark.parametrize(
+        "method,path",
+        [("PATCH", "/users/me"), ("DELETE", "/rooms/00000000-0000-4000-8000-000000000000")],
+    )
+    def test_other_unsafe_methods_need_json(self, api, register, method, path):
         register(api)
-        r = api.request(method, "/users/me", data="displayName=x", headers={"Content-Type": "application/x-www-form-urlencoded"})
+        r = api.request(method, path, data="displayName=x", headers={"Content-Type": "application/x-www-form-urlencoded"})
         assert_error(r, 415, "UNSUPPORTED_MEDIA_TYPE")
+
+    def test_checked_before_authentication(self, api):
+        # A forged request arrives without a session (SameSite=Strict): it is refused as 415.
+        r = api.post("/rooms", data="a=1", headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert_error(r, 415, "UNSUPPORTED_MEDIA_TYPE")
+
+    def test_unknown_path_is_still_404(self, api):
+        r = api.post("/no-such-route", data="a=1", headers={"Content-Type": "application/x-www-form-urlencoded"})
+        assert r.status_code == 404
 
     def test_json_with_charset_is_accepted(self, api):
         r = api.post(

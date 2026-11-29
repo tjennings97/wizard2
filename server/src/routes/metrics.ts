@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'crypto';
-import { Router, type Request } from 'express';
+import { type Request } from 'express';
+import { jsonRouter } from '../http/security';
 import { config } from '../config';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
@@ -19,7 +20,7 @@ export function hasMetricsToken(req: Request, token: string = config.prometheusT
  * GET /metrics: the Prometheus text exposition for Grafana Cloud's scraper. Protected by the
  * bearer token, not a session (docs/operations/observability-alerting.md, Metrics Registry).
  */
-export const metricsRouter = Router();
+export const metricsRouter = jsonRouter();
 
 metricsRouter.get(
   '/metrics',

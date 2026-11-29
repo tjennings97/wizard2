@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { jsonRouter } from '../http/security';
 import { requireAuth } from '../auth/middleware';
 import { bugReportLimiter } from '../auth/rateLimits';
 import { db } from '../db/knex';
@@ -178,7 +179,7 @@ function userAgentOf(req: Request, report: ParsedReport): string | null {
 }
 
 export function createBugReportsRouter(games: GameService): Router {
-  const router = Router();
+  const router = jsonRouter();
 
   // POST /bug-reports (docs/api/openapi-spec.md). Requires a session: the report is tied to the
   // user and to their session's traceId, which correlates it with the server logs

@@ -6,7 +6,7 @@ import path from 'path';
 import { config } from './config';
 import { errorHandler } from './http/errors';
 import { requestMetrics } from './metrics/http';
-import { requireJsonContentType, securityHeaders } from './http/security';
+import { securityHeaders } from './http/security';
 import { createApiRouter, type ApiDeps } from './routes';
 
 export function createApp(deps: ApiDeps) {
@@ -26,8 +26,8 @@ export function createApp(deps: ApiDeps) {
 
   // Liveness check at the root as well as under /api/v1
   app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
-  // CSRF defence in depth: unsafe methods must be JSON (415 otherwise). security.md §8.
-  app.use('/api/v1', requireJsonContentType, createApiRouter(deps));
+  // Every router under /api/v1 is a jsonRouter(): state-changing routes must be JSON (CSRF, security.md §3).
+  app.use('/api/v1', createApiRouter(deps));
 
   // In production, serve the built React app from the same origin.
   const clientDist = path.resolve(__dirname, '../../client/dist');

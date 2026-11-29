@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { requireJsonContentType, securityHeaders } from './security';
+import { jsonRouter, requireJsonContentType, securityHeaders } from './security';
 
 function appFor(isProduction: boolean) {
   const app = express();
@@ -25,7 +25,7 @@ describe('securityHeaders', () => {
   it('sends the standard headers', async () => {
     const res = await request(appFor(false)).get('/x');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['x-frame-options']).toBe('DENY');
     expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
@@ -76,5 +76,32 @@ describe('requireJsonContentType', () => {
   it('lets safe methods through without a Content-Type', async () => {
     await request(app).get('/x').expect(200);
     await request(app).options('/x').expect(200);
+  });
+});
+
+describe('jsonRouter', () => {
+  const router = jsonRouter();
+  const ok: express.RequestHandler = (_req, res) => {
+    res.status(200).json({ route: _req.route?.path });
+  };
+  router.get('/r', ok);
+  router.post('/r', ok);
+  router.put('/r', ok);
+  router.patch('/r', ok);
+  router.delete('/r', ok);
+  const app = express();
+  app.use(router);
+
+  it.each(['post', 'put', 'patch', 'delete'] as const)('guards %s routes', async (method) => {
+    await request(app)[method]('/r').set('Content-Type', 'text/plain').send('x').expect(415);
+    await request(app)[method]('/r').send({}).expect(200);
+  });
+
+  it('runs the guard after the route matched, so unknown paths stay 404', async () => {
+    await request(app).post('/nope').set('Content-Type', 'text/plain').send('x').expect(404);
+  });
+
+  it('leaves GET routes alone', async () => {
+    await request(app).get('/r').expect(200);
   });
 });

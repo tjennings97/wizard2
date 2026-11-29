@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import { Router, type RequestHandler, type RouterOptions } from 'express';
 import helmet from 'helmet';
 import type { Config } from '../config';
 import { sendError } from './errors';
@@ -40,6 +40,8 @@ export function securityHeaders(cfg: Pick<Config, 'isProduction' | 'corsOrigin'>
         ...(cfg.isProduction ? { upgradeInsecureRequests: [] } : {}),
       },
     },
+    // Match frame-ancestors 'none' for browsers that only honour X-Frame-Options.
+    xFrameOptions: { action: 'deny' },
     strictTransportSecurity: cfg.isProduction ? { maxAge: HSTS_MAX_AGE_SECONDS, includeSubDomains: true } : false,
   });
 }
@@ -47,10 +49,14 @@ export function securityHeaders(cfg: Pick<Config, 'isProduction' | 'corsOrigin'>
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
- * CSRF defence in depth (docs/architecture/security.md §8): every state-changing request must
+ * CSRF defence in depth (docs/architecture/security.md §3, "Cross-site request forgery"): every state-changing request must
  * say `Content-Type: application/json`, with or without a body. HTML forms cannot send that
  * type, and a cross-origin fetch that sets it is preflighted, which CORS refuses for any origin
- * but the app's own. Anything else gets 415 UNSUPPORTED_MEDIA_TYPE before any route runs.
+ * but the app's own. Anything else gets 415 UNSUPPORTED_MEDIA_TYPE.
+ *
+ * Do not mount this on a path: jsonRouter() adds it as the first handler of each state-changing
+ * route, so it runs only once a route has matched (unknown paths stay 404, and the 415 is
+ * recorded under the real route label) and before authentication (a forged request gets 415).
  */
 export const requireJsonContentType: RequestHandler = (req, res, next) => {
   if (!STATE_CHANGING_METHODS.has(req.method)) return next();
@@ -61,3 +67,20 @@ export const requireJsonContentType: RequestHandler = (req, res, next) => {
     message: 'State-changing requests must use Content-Type: application/json.',
   });
 };
+
+const GUARDED_METHODS = ['post', 'put', 'patch', 'delete'] as const;
+
+/**
+ * express.Router() whose post/put/patch/delete routes all start with requireJsonContentType.
+ * Every API router is built with this; routes/jsonOnly.int.test.ts fails if a state-changing
+ * route anywhere under /api/v1 is missing the guard.
+ */
+export function jsonRouter(options?: RouterOptions): Router {
+  const router = Router(options);
+  for (const method of GUARDED_METHODS) {
+    const register = router[method].bind(router) as (path: unknown, ...handlers: unknown[]) => Router;
+    (router as unknown as Record<string, unknown>)[method] = (path: unknown, ...handlers: unknown[]) =>
+      register(path, requireJsonContentType, ...handlers);
+  }
+  return router;
+}

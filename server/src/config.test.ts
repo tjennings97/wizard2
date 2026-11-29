@@ -25,7 +25,7 @@ describe('loadConfig: TRUST_PROXY_HOPS', () => {
     expect(prod({ TRUST_PROXY_HOPS: '0' }).trustProxyHops).toBe(0);
   });
 
-  it.each(['-1', '1.5', 'abc'])('rejects %j', (value) => {
+  it.each(['-1', '1.5', 'abc', '1e1', '0x1', '0b1'])('rejects %j', (value) => {
     expect(() => prod({ TRUST_PROXY_HOPS: value })).toThrow(/TRUST_PROXY_HOPS/);
   });
 });
@@ -52,7 +52,14 @@ describe('loadConfig: rate limits', () => {
     expect(prod({ [name]: String(min) }).rateLimits[key as keyof typeof RATE_LIMIT_DEFAULTS]).toBe(min);
   });
 
-  it.each(['abc', '12.5', '0'])('rejects %j', (value) => {
+  it.each(['abc', '12.5', '0', '1e3', '0x20', '0b1111', '+20'])('rejects %j', (value) => {
     expect(() => prod({ RATE_LIMIT_RESET_PASSWORD: value })).toThrow(/RATE_LIMIT_RESET_PASSWORD/);
+  });
+});
+
+describe('loadConfig: APP_ORIGIN', () => {
+  it('must be https in production', () => {
+    expect(() => prod({ APP_ORIGIN: 'http://wizard.example.com' })).toThrow(/https:\/\/ when NODE_ENV=production/);
+    expect(prod({ APP_ORIGIN: 'https://wizard.example.com' }).corsOrigin).toBe('https://wizard.example.com');
   });
 });

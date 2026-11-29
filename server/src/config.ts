@@ -7,6 +7,9 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 const REQUIRED_VARS = ['DATABASE_URL', 'SESSION_SECRET', 'PROMETHEUS_TOKEN', 'NODE_ENV'] as const;
 const NODE_ENVS = ['development', 'production', 'test'] as const;
 
+/** Plain decimal digits only: Number() alone would also accept '1e3', '0x20' or '0b11'. */
+const NON_NEGATIVE_INTEGER = /^\d+$/;
+
 type NodeEnv = (typeof NODE_ENVS)[number];
 
 /**
@@ -63,7 +66,7 @@ function loadRateLimits(env: NodeJS.ProcessEnv): RateLimits {
     if (!raw) continue;
     const value = Number(raw);
     const min = RATE_LIMIT_DEFAULTS[key];
-    if (!Number.isInteger(value) || value < min) {
+    if (!NON_NEGATIVE_INTEGER.test(raw) || value < min) {
       throw new Error(`Invalid ${name} "${env[name]}". Expected an integer of at least ${min} (docs/architecture/security.md §6).`);
     }
     limits[key] = value;
@@ -98,13 +101,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (appOrigin && !/^https?:\/\/[^/]+$/.test(appOrigin)) {
     throw new Error(`Invalid APP_ORIGIN "${appOrigin}". Expected an origin like https://example.com (no path).`);
   }
+  // Production sends HSTS and upgrade-insecure-requests (server/src/http/security.ts), which make
+  // browsers load everything over HTTPS: an http:// origin would be a broken, half-upgraded app.
+  if (nodeEnv === 'production' && appOrigin && !appOrigin.startsWith('https://')) {
+    throw new Error(`Invalid APP_ORIGIN "${appOrigin}". It must be https:// when NODE_ENV=production.`);
+  }
 
   // Railway puts one proxy in front of the app, so production trusts one hop by default.
   // Locally there is no proxy, so X-Forwarded-For is ignored unless explicitly enabled.
   // An empty or blank value counts as unset, so it cannot silently become 0 behind Railway.
   const trustProxyHopsRaw = env.TRUST_PROXY_HOPS?.trim() || (nodeEnv === 'production' ? '1' : '0');
   const trustProxyHops = Number(trustProxyHopsRaw);
-  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
+  if (!NON_NEGATIVE_INTEGER.test(trustProxyHopsRaw)) {
     throw new Error(`Invalid TRUST_PROXY_HOPS "${env.TRUST_PROXY_HOPS}". Expected a non-negative integer.`);
   }
 

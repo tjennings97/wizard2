@@ -19,7 +19,15 @@ export function jsonApi(app: Parameters<typeof supertest>[0]) {
   const agent = supertest(app);
   const json = (method: 'post' | 'put' | 'patch' | 'delete') => (url: string) =>
     agent[method](url).set('Content-Type', 'application/json');
-  return { ...agent, get: (url: string) => agent.get(url), post: json('post'), put: json('put'), patch: json('patch'), delete: json('delete') };
+  // Only these methods, so no alias (supertest's del, for one) can slip past without the header.
+  return {
+    get: (url: string) => agent.get(url),
+    post: json('post'),
+    put: json('put'),
+    patch: json('patch'),
+    delete: json('delete'),
+    del: json('delete'),
+  };
 }
 
 /** The avatar every user from createUser gets. */
