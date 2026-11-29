@@ -126,15 +126,17 @@ These are ambient or persistent animations tied to game state, not discrete even
 
 ### Active turn indicator
 
-Triggered when `play_request` or `bid_request` arrives for the current player. The seat avatar gets a gold ring that pulses continuously until the action is taken:
+Triggered when `play_request` or `bid_request` arrives for the current player. The seat avatar gets a gold ring that breathes like a candle until the action is taken: it swells with a warm glow (`--candle`), flickers once, and settles, on a 2.4s loop. The "Your turn" pill (gold leaf) glows on the same rhythm (`@keyframes candle`):
 
 ```css
 @keyframes turn-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px var(--accent-gold); }
-  50%       { box-shadow: 0 0 0 5px var(--accent-gold), 0 0 12px rgba(201,168,76,0.4); }
+  0%, 100% { transform: scale(1);    opacity: 0.9;  box-shadow: 0 0 6px var(--candle-dim); }
+  40%      {                                         box-shadow: 0 0 16px var(--candle); }
+  50%      { transform: scale(1.12); opacity: 0.35; }
+  55%      {                                         box-shadow: 0 0 9px var(--candle-dim); }
 }
-.seat--active-turn {
-  animation: turn-pulse 1.6s ease-in-out infinite;
+.seat.turn .seat-avatar::after {
+  animation: turn-pulse 2.4s ease-in-out infinite;
 }
 ```
 
@@ -161,7 +163,7 @@ On click (first click = select, second click = play):
 .card--selected {
   transform: translateY(-8px);
   border: 2px solid var(--accent-gold);
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4), 0 0 0 3px rgba(201,168,76,0.3);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4), 0 0 0 3px var(--accent-gold-glow);
   transition: all var(--duration-fast) var(--ease-spring);
 }
 ```
@@ -176,6 +178,13 @@ Triggered when another player's ping times out (2-minute window before `user_lef
 4. At 0: `user_left` arrives — seat either clears (lobby) or stays dimmed with "Disconnected" label (mid-game).
 
 If the player reconnects (`player_reconnected`): reverse — seat brightens, badge clears, all over `--duration-normal`.
+
+### Buttons
+
+Plaque buttons (ui-foundation.md "Button") change colour and brightness over `--duration-normal` with `--ease-standard`, slower than a flat UI, so state changes feel like light moving over metal rather than a switch.
+
+- **Glint:** on hover, a primary (gold-leaf) button sweeps a skewed band of light across once, left to right, over `--duration-dramatic` with `--ease-decelerate` (`@keyframes glint`). Hover-only: touch screens skip it.
+- **Press:** the plaque sinks 1px and darkens (`translateY(1px)`, `brightness(0.9)`) over `--duration-fast`, like pressing a stamp.
 
 ### Bid locked-in confirmation
 

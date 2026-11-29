@@ -6,10 +6,12 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import { Field } from '../components/Field';
 import { useAuth } from '../context/AuthContext';
 import { errorsOf, secretError, useSubmit } from '../hooks/useSubmit';
+import { type ThemePreference, themeChoiceAvailable, useThemePreference } from '../theme';
 
 /**
- * /profile: avatar, display name, password and recovery passphrase (PATCH /users/me). Changing a
- * secret signs out every other device; this one keeps going on a new session.
+ * /profile: avatar, display name, password and recovery passphrase (PATCH /users/me), and the
+ * light/dark theme for this device. Changing a secret signs out every other device; this one keeps
+ * going on a new session.
  */
 export function ProfilePage() {
   const { user } = useAuth();
@@ -30,7 +32,46 @@ export function ProfilePage() {
       <DisplayNameForm current={user.displayName} />
       <PasswordForm />
       <PassphraseForm />
+      {themeChoiceAvailable() && <AppearanceForm />}
     </main>
+  );
+}
+
+const THEMES: { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'Device' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+/**
+ * Light or dark for this device only (localStorage, not the account). Applies at once. Only shown
+ * when theme-init.js has loaded, since that script applies and saves the choice.
+ */
+function AppearanceForm() {
+  const [theme, setTheme] = useThemePreference();
+  return (
+    <section className="panel">
+      <h2>Appearance</h2>
+      <fieldset className="toggle">
+        <legend>Theme</legend>
+        {THEMES.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={theme === value}
+            className={theme === value ? 'selected' : undefined}
+            onClick={() => setTheme(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+      <p className="hint">
+        {theme === 'system'
+          ? "Device: follows your phone or computer's light or dark setting."
+          : 'Saved on this device only. Other devices keep their own setting.'}
+      </p>
+    </section>
   );
 }
 

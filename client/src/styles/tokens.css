@@ -2,77 +2,113 @@
  * docs/design/animation-transitions.md (durations, easing). Use these everywhere; never hardcode a
  * colour or a duration in a component rule.
  *
- * Dark-first: the brief's palette is the default. Users whose OS asks for light get a derived
- * ivory variant (same roles, AA contrast); the felt table stays green in both. */
+ * Palette: medieval heraldry in the colours of the original Wizard card box: azure (royal blue),
+ * gules (crimson), or (gilt gold), argent (vellum white). Dark-first: a navy hall with gilt-framed
+ * panels around a blue table. Users whose OS asks for light get vellum panels on parchment (same
+ * roles, AA contrast); the blue table stays the same in both. */
 :root {
   /* Background layers */
-  --bg-base: #0f1a14;
-  --bg-surface: #1a2b1e;
-  --bg-elevated: #243324;
-  /* Banners and one-off notices: a warm tint of the surface. */
-  --bg-notice: #2c2a18;
+  --bg-base: #0b1a3a;
+  --bg-surface: #12285a;
+  --bg-elevated: #1a3570;
+  /* Banners and one-off notices: a warm gold tint of the surface. */
+  --bg-notice: #3a3416;
 
-  /* Accent */
-  --accent-gold: #c9a84c;
-  --accent-gold-hover: #e0bf6a;
-  --accent-gold-glow: rgb(201 168 76 / 0.2);
-  /* Text on a gold (primary) button. */
-  --text-on-accent: #0f1a14;
+  /* Accent: gilt gold, for text, borders and flat fills (token keeps its "gold" name). */
+  --accent-gold: #e2b53e;
+  --accent-gold-hover: #f0c95a;
+  --accent-gold-glow: rgb(226 181 62 / 0.25);
+  /* Text on a flat gold fill. */
+  --text-on-accent: #0b1a3a;
+
+  /* Gold leaf: the metallic gradient on primary buttons, the logo and the turn pill. Text sits on
+     the middle stop (--gilt), so --text-on-gilt is checked against that. */
+  --gilt-hi: #f6dc8a;
+  --gilt: #d9ad3c;
+  --gilt-lo: #8f6a1c;
+  --gilt-edge: #3a2a08;
+  --text-on-gilt: #1b1406;
+  /* The logo's gold leaf. Same as the button gilt on navy; darker in light mode, where bright gilt
+     would vanish into parchment (large text, ≥ 3:1 at the lightest stop). */
+  --logo-gilt-hi: #f6dc8a;
+  --logo-gilt: #d9ad3c;
+  --logo-gilt-lo: #8f6a1c;
+  /* A secondary plaque on hover: --bg-elevated tinted toward the accent, opaque so the plaque's
+     frame and centre stay one colour. */
+  --bg-plaque-hover: #384869;
+  /* Gold rules: panel and modal frames, secondary-button double rule. */
+  --gold-rule: #c99a2e;
+  /* The illuminated first letter of a panel heading (large text, ≥ 3:1). */
+  --drop-cap: #ff6a5c;
 
   /* Suit colours on dark surfaces (trump indicator, suit buttons). */
-  --suit-spades: #e8e8e8;
-  --suit-hearts: #e05252;
-  --suit-diamonds: #e05252;
-  --suit-clubs: #e8e8e8;
-  --suit-trump-indicator: #c9a84c;
+  --suit-spades: #eef3ff;
+  --suit-hearts: #ff6a5c;
+  --suit-diamonds: #ff6a5c;
+  --suit-clubs: #eef3ff;
+  --suit-trump-indicator: #e2b53e;
 
-  /* Card stock. The brief's near-white spades/clubs can't be read on cream, so card faces use
-     their own ink; red is darkened for AA on cream. */
-  --card-face: #f5f0e8;
-  --card-ink: #1d1c1a;
-  --card-red: #c0262d;
-  --card-edge: #d9d0bf;
-  --card-back: #1f4a37;
-  --card-back-stripe: #173a2b;
-  --wizard-gold: #c9a84c;
-  --jester-violet: #9b59b6;
-  /* Wizard and Jester label ink on the cream face (AA on --card-face). */
-  --wizard-ink: #806210;
-  --jester-ink: #7a3e96;
+  /* Card stock: warm vellum faces with a thin inner rule, iron-gall black and crimson pips. */
+  --card-face: #fbf6ea;
+  --card-ink: #15120c;
+  --card-red: #b3241c;
+  --card-edge: #c9b68a;
+  --card-rule: #d8c79c;
+  --card-back: #1d5bb5;
+  --card-back-line: rgb(246 220 138 / 0.45);
+  /* Wizard: azure ink in a gilt ring with a glow. Jester: crimson ink in a crimson ring. */
+  --wizard-border: #d9ad3c;
+  --wizard-ink: #1d4fa8;
+  --wizard-glow: rgb(246 220 138 / 0.55);
+  --jester-border: #b3241c;
+  --jester-ink: #b3241c;
+  --jester-glow: rgb(179 36 28 / 0.12);
   /* Light text on a card back (the cards-in-hand count). */
   --card-back-text: #ffffff;
 
   /* Text */
-  --text-primary: #f0ead6;
-  --text-secondary: #8a9e8d;
-  --text-disabled: #4a5c4d;
+  --text-primary: #f3f6ff;
+  --text-secondary: #9fb3d9;
+  --text-disabled: #4b5f8a;
 
-  /* Feedback. --color-danger is the brief's red, for borders, rings and large marks; small red text
-     and the danger button's fill use the stronger variants, which pass AA. */
-  --color-success: #4caf7d;
-  --color-danger: #e05252;
-  --color-danger-text: #f07a7a;
-  --color-danger-fill: #b83b3b;
-  --color-warning: #d4a030;
-  --color-info: #6aa0e8;
+  /* Feedback. --color-danger is for borders, rings and large marks; small red text and the danger
+     button's fill use the stronger variants, which pass AA. */
+  --color-success: #3fc27a;
+  --color-danger: #ff5a4e;
+  --color-danger-text: #ff8a80;
+  --color-danger-fill: #b3241c;
+  --color-danger-fill-hi: #d23a2f;
+  --color-danger-glow: rgb(255 90 78 / 0.25);
+  --color-warning: #ff9f2e;
+  --color-info: #6fb6ff;
   /* Text on the danger fill. */
   --text-on-danger: #ffffff;
 
   /* Borders */
-  --border-subtle: #2e3f30;
-  --border-active: #c9a84c;
+  --border-subtle: #24407a;
+  --border-active: #e2b53e;
 
-  /* Table */
-  --felt: #1d4733;
-  --felt-text: #f0ead6;
+  /* Table: azure felt with a faint gold lozenge (diamond) pattern, a dark wood rail and a gilt band. */
+  --felt: #1a56b8;
+  --felt-line: rgb(246 220 138 / 0.12);
+  --felt-text: #ffffff;
   /* A red suit named in text on the felt (trump label); --card-red is too dark there. */
-  --felt-red: #ff9b9b;
-  --rail: #4a3020;
-  --rail-dark: #2e1d12;
-  --avatar-bg: #2f4a36;
+  --felt-red: #ffd4cf;
+  --rail: #3a2414;
+  --rail-trim: #d9ad3c;
+  --avatar-bg: #24407a;
+  /* The faint lozenge pattern behind the signed-out screens. */
+  --backdrop-line: rgb(226 181 62 / 0.07);
+
+  /* The current-turn candle glow. */
+  --candle: rgb(246 200 90 / 0.7);
+  --candle-dim: rgb(246 200 90 / 0.3);
 
   /* Type */
-  --font-display: 'Cinzel', Georgia, serif;
+  /* Cinzel Decorative: the logo, page titles, the win screen. Cinzel: headings, buttons and card
+     labels, where the decorative cut's flourishes would crowd small text. Inter: everything else. */
+  --font-display: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+  --font-heading: 'Cinzel', Georgia, serif;
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --text-logo: 2.5rem;
   --text-heading: 1.25rem;
@@ -96,7 +132,9 @@
   --radius-card: 8px;
   --radius-button: 6px;
   --radius-pill: 999px;
-  --radius-panel: 12px;
+  --radius-panel: 4px;
+  /* The cut corners of a button plaque. */
+  --notch: 6px;
 
   /* Shadows */
   --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.3);
@@ -125,51 +163,117 @@
   }
 }
 
-/* Light variant (OS set to light). Same roles as above; gold darkened so gold text and borders
-   keep 4.5:1 on ivory. */
+/* Light variant: vellum panels on parchment. Same roles as above. Bright gold can't be read as text
+   on vellum, so the flat accent darkens to an ink gold; gold leaf (primary buttons, logo) keeps its
+   bright gradient with dark text.
+   public/theme-init.js puts the resolved theme on <html data-theme> before first paint: the user's
+   choice from Profile, or the device setting by default. The media query is the fallback for the
+   moment before that script runs (or if it fails): it follows the device unless dark was set. */
 @media (prefers-color-scheme: light) {
-  :root {
-    --bg-base: #f3eee2;
-    --bg-surface: #fbf8f0;
-    --bg-elevated: #ebe4d2;
-    --bg-notice: #f6e7bd;
+  :root:not([data-theme='dark']) {
+    --bg-base: #ece3cc;
+    --bg-surface: #faf4e4;
+    --bg-elevated: #f1e7cf;
+    --bg-notice: #f6e2a8;
 
-    --accent-gold: #806210;
-    --accent-gold-hover: #6a500b;
-    --accent-gold-glow: rgb(128 98 16 / 0.2);
+    --accent-gold: #7a5a10;
+    --accent-gold-hover: #5e450b;
+    --accent-gold-glow: rgb(122 90 16 / 0.15);
     --text-on-accent: #ffffff;
 
-    --suit-spades: #1d1c1a;
-    --suit-hearts: #b3261e;
-    --suit-diamonds: #b3261e;
-    --suit-clubs: #1d1c1a;
-    --suit-trump-indicator: #806210;
+    --gilt-lo: #8a6416;
+    --gold-rule: #a77c1c;
+    --drop-cap: #a3201a;
+    --logo-gilt-hi: #9a6f15;
+    --logo-gilt: #8a6416;
+    --logo-gilt-lo: #5e450b;
+    --bg-plaque-hover: #e7dcc0;
 
-    --text-primary: #1d2a20;
-    --text-secondary: #56695a;
-    --text-disabled: #a3ae9f;
+    --suit-spades: #15120c;
+    --suit-hearts: #a3201a;
+    --suit-diamonds: #a3201a;
+    --suit-clubs: #15120c;
+    --suit-trump-indicator: #7a5a10;
+
+    --text-primary: #1d1a2e;
+    --text-secondary: #5b5470;
+    --text-disabled: #b0a78f;
 
     --color-success: #2a7a4b;
-    --color-danger: #b3261e;
-    --color-danger-text: #b3261e;
-    --color-danger-fill: #b3261e;
-    --color-warning: #855c00;
-    --color-info: #2f62b0;
+    --color-danger: #a3201a;
+    --color-danger-text: #a3201a;
+    --color-danger-fill: #a3201a;
+    --color-danger-fill-hi: #c22d24;
+    --color-danger-glow: rgb(163 32 26 / 0.2);
+    --color-warning: #8a5200;
+    --color-info: #1b54a8;
 
-    --border-subtle: #d8cfb9;
-    --border-active: #806210;
+    --border-subtle: #d8cbaa;
+    --border-active: #7a5a10;
 
-    --felt: #24573e;
-    --rail: #6b4529;
-    --rail-dark: #4a2f1b;
-    --avatar-bg: #dfe6da;
+    --rail: #5a3a1e;
+    --avatar-bg: #e6dcc2;
+    --backdrop-line: rgb(122 90 16 / 0.08);
 
-    --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.15);
-    --shadow-lifted: 0 8px 24px rgb(0 0 0 / 0.2);
-    --shadow-modal: 0 16px 48px rgb(0 0 0 / 0.25);
+    --shadow-raised: 0 2px 6px rgb(40 28 8 / 0.15);
+    --shadow-lifted: 0 8px 24px rgb(40 28 8 / 0.2);
+    --shadow-modal: 0 16px 48px rgb(40 28 8 / 0.25);
 
     color-scheme: light;
   }
+}
+
+/* The same light palette when the user picks Light (keep the two blocks in step). */
+:root[data-theme='light'] {
+  --bg-base: #ece3cc;
+  --bg-surface: #faf4e4;
+  --bg-elevated: #f1e7cf;
+  --bg-notice: #f6e2a8;
+
+  --accent-gold: #7a5a10;
+  --accent-gold-hover: #5e450b;
+  --accent-gold-glow: rgb(122 90 16 / 0.15);
+  --text-on-accent: #ffffff;
+
+  --gilt-lo: #8a6416;
+  --gold-rule: #a77c1c;
+  --drop-cap: #a3201a;
+  --logo-gilt-hi: #9a6f15;
+  --logo-gilt: #8a6416;
+  --logo-gilt-lo: #5e450b;
+  --bg-plaque-hover: #e7dcc0;
+
+  --suit-spades: #15120c;
+  --suit-hearts: #a3201a;
+  --suit-diamonds: #a3201a;
+  --suit-clubs: #15120c;
+  --suit-trump-indicator: #7a5a10;
+
+  --text-primary: #1d1a2e;
+  --text-secondary: #5b5470;
+  --text-disabled: #b0a78f;
+
+  --color-success: #2a7a4b;
+  --color-danger: #a3201a;
+  --color-danger-text: #a3201a;
+  --color-danger-fill: #a3201a;
+  --color-danger-fill-hi: #c22d24;
+  --color-danger-glow: rgb(163 32 26 / 0.2);
+  --color-warning: #8a5200;
+  --color-info: #1b54a8;
+
+  --border-subtle: #d8cbaa;
+  --border-active: #7a5a10;
+
+  --rail: #5a3a1e;
+  --avatar-bg: #e6dcc2;
+  --backdrop-line: rgb(122 90 16 / 0.08);
+
+  --shadow-raised: 0 2px 6px rgb(40 28 8 / 0.15);
+  --shadow-lifted: 0 8px 24px rgb(40 28 8 / 0.2);
+  --shadow-modal: 0 16px 48px rgb(40 28 8 / 0.25);
+
+  color-scheme: light;
 }
 
 /* Reduced motion (docs/design/animation-transitions.md): every state change still happens, only

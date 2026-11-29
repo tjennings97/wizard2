@@ -2,7 +2,7 @@
 
 ## Design Philosophy
 
-Wizard is a classic card game with real depth — the UI should feel like a premium digital card game, not a generic SaaS dashboard. Think **dark felt table, rich jewel-tone suits, crisp card faces** — but fully modern: clean hierarchy, smooth transitions, and legible at a glance.
+Wizard is a classic card game with real depth — the UI should feel like a premium digital card game, not a generic SaaS dashboard. Think **a medieval hall at night: illuminated-manuscript frames, gold leaf, heraldic blue and crimson around a royal-blue table** — but fully modern: clean hierarchy, smooth transitions, and legible at a glance. The ornament lives on frames, buttons, the logo and the cards; bids, scores and status lines stay plain and readable.
 
 **Three principles to hold throughout the build:**
 
@@ -12,75 +12,88 @@ Wizard is a classic card game with real depth — the UI should feel like a prem
 
 ## Color System
 
-The palette draws from the physical game: deep greens of a card table, warm ivory of card stock, and the four suit colors. Keep it dark-first — this is played in the evening, in short bursts, often on a screen.
+The palette is medieval heraldry in the colours of the original Wizard card box: azure (royal blue), gules (crimson), or (gold leaf) and argent (vellum white), with navy as the night. It takes the box's colours only, never its logo lettering or card illustrations. Keep it dark-first, because the game is played in the evening, in short bursts, often on a phone: a navy hall with gilt-framed panels around a bright blue table.
 
-All tokens below are defined once in `client/src/styles/tokens.css`; component rules use the variables, never raw values.
+All tokens below are defined once in `client/src/styles/tokens.css`; component rules use the variables, never raw values. The accent keeps the token name `--accent-gold`.
 
-**Light variant.** Dark is the default. When the OS asks for a light colour scheme (`prefers-color-scheme: light`), `tokens.css` swaps the same roles for an ivory palette (`--bg-base: #f3eee2`, `--bg-surface: #fbf8f0`, `--bg-elevated: #ebe4d2`, text `#1d2a20` / `#56695a`). Gold darkens to `#806210` (white text on a gold button) so gold text and borders keep 4.5:1 on ivory; feedback colours darken the same way. The felt table stays green in both.
+**Light variant and theme choice.** Players choose Device (the default), Light or Dark on the Profile page; the choice is per device, in `localStorage` (`wizard:theme`, absent = Device). `client/public/theme-init.js`, a blocking same-origin script in `<head>` (the CSP allows no inline scripts), puts the resolved theme on `<html data-theme>` before first paint, follows the device's setting live while the choice is Device, and sets the browser-chrome `theme-color`. `tokens.css` keys the light palette on `[data-theme='light']`, with a `prefers-color-scheme: light` fallback for the moment before the script runs; the two light blocks must stay in step. Dark is the default theme. The light palette swaps the same roles for vellum panels on parchment (`--bg-base: #ece3cc`, `--bg-surface: #faf4e4`, `--bg-elevated: #f1e7cf`, text `#1d1a2e` / `#5b5470`). Bright gold can't be read as text on vellum, so the flat accent darkens to an ink gold `#7a5a10` (white text on a flat gold fill); gold leaf keeps its bright gradient with dark text. Feedback colours darken the same way. The blue table stays the same in both.
 
 **Background layers (dark-first)**
 
-- `--bg-base: #0f1a14` — near-black green, the felt table
-- `--bg-surface: #1a2b1e` — slightly lighter, for panels and modals
-- `--bg-elevated: #243324` — cards, inputs, active elements
+- `--bg-base: #0b1a3a` — deep navy, the page
+- `--bg-surface: #12285a` — slightly lighter, for panels and modals
+- `--bg-elevated: #1a3570` — inputs, button plaques, active elements
+- `--bg-notice: #3a3416` — banners and one-off notices (a gold tint)
 
-**Primary accent**
+**Gold**
 
-- `--accent-gold: #c9a84c` — warm gold for CTAs, active state, bid confirmations. Classic card game energy.
-- `--accent-gold-hover: #e0bf6a` — lighter on hover
+- `--accent-gold: #e2b53e` — flat gilt for text, borders, active state and flat fills; navy text on it (`--text-on-accent: #0b1a3a`, 8.9:1)
+- `--accent-gold-hover: #f0c95a` — lighter on hover
+- The logo uses its own gold leaf (`--logo-gilt-*`): the same as `--gilt` on navy, darker in light mode (`#9a6f15` → `#5e450b`, ≥ 3:1 on parchment) where bright gilt would vanish.
+- Gold leaf: `--gilt-hi: #f6dc8a` → `--gilt: #d9ad3c` → `--gilt-lo: #8f6a1c`, a vertical gradient for primary buttons, the logo and the turn pill, edged in `--gilt-edge: #3a2a08`. Text sits on the middle stop: `--text-on-gilt: #1b1406` (8.7:1 on `--gilt`)
+- `--gold-rule: #c99a2e` — the double rule around panels, modals and secondary buttons
+- `--drop-cap: #ff6a5c` — the illuminated first letter of a panel heading (large text; 5:1 on `--bg-surface`)
+
+**Table**
+
+- `--felt: #1a56b8` — royal-blue felt with a faint gold lozenge (diamond) pattern (`--felt-line`)
+- `--rail: #3a2414` — dark wood rail; `--rail-trim: #d9ad3c` — the gilt band around it
+- `--felt-text: #ffffff`; `--felt-red: #ffd4cf` — a red suit named on the felt (≥ 4.5:1)
 
 **Suit colors** (use sparingly — on card faces and trump indicators only)
 
-- `--suit-spades: #e8e8e8` — near-white
-- `--suit-hearts: #e05252` — rich red
-- `--suit-diamonds: #e05252` — same red (standard)
-- `--suit-clubs: #e8e8e8` — near-white
-- `--suit-trump-indicator: #c9a84c` — gold border/glow when suit is trump
+- `--suit-spades: #eef3ff` — near-white
+- `--suit-hearts: #ff6a5c` — crimson, lightened for dark surfaces
+- `--suit-diamonds: #ff6a5c` — same red (standard)
+- `--suit-clubs: #eef3ff` — near-white
+- `--suit-trump-indicator: #e2b53e` — gold border/glow when suit is trump
 
-These suit colours are for dark surfaces. Card faces are cream, where near-white spades and clubs can't be read, so faces use their own ink: `--card-face: #f5f0e8`, `--card-ink: #1d1c1a` (spades, clubs) and `--card-red: #c0262d` (hearts, diamonds; 5.2:1 on cream).
+These suit colours are for dark surfaces. Card faces are vellum, so faces use their own ink: `--card-face: #fbf6ea`, `--card-ink: #15120c` (spades, clubs) and `--card-red: #b3241c` (hearts, diamonds; 6.1:1 on vellum), with a thin inner rule `--card-rule`. Wizards have azure ink in a gilt ring with a gold glow (`--wizard-border`, `--wizard-ink: #1d4fa8`); Jesters crimson ink in a crimson ring (`--jester-border`, `--jester-ink: #b3241c`).
 
 **Text**
 
-- `--text-primary: #f0ead6` — warm ivory, main text
-- `--text-secondary: #8a9e8d` — muted green-gray, labels and metadata
-- `--text-disabled: #4a5c4d` — dimmed cards, inactive controls
+- `--text-primary: #f3f6ff` — near-white, main text
+- `--text-secondary: #9fb3d9` — muted periwinkle, labels and metadata
+- `--text-disabled: #4b5f8a` — dimmed cards, inactive controls
 
 **Feedback**
 
-- `--color-success: #4caf7d` — exact bid hit, round won
-- `--color-danger: #e05252` — bid miss, invalid play
-- `--color-warning: #d4a030` — disconnect timer (2-minute countdown)
-- `--color-danger-text: #f07a7a` — red text on dark surfaces (errors, field errors). `--color-danger` is 3.9:1 on `--bg-surface`, below AA for small text, so it is kept for borders, rings and large marks
-- `--color-danger-fill: #b83b3b` — the Danger button's fill (white text on `--color-danger` is only 3.8:1)
-- `--color-info: #6aa0e8` — the info toast's accent
+- `--color-success: #3fc27a` — exact bid hit, round won
+- `--color-danger: #ff5a4e` — bid miss, invalid play (borders, rings and large marks)
+- `--color-warning: #ff9f2e` — disconnect timer (2-minute countdown); orange so it doesn't read as gold
+- `--color-danger-text: #ff8a80` — red text on dark surfaces (errors, field errors)
+- `--color-danger-fill: #b3241c` → `--color-danger-fill-hi: #d23a2f` — the Danger button's crimson gradient (white text ≥ 4.8:1)
+- `--color-info: #6fb6ff` — the info toast's accent
 
 **Border**
 
-- `--border-subtle: #2e3f30` — dividers, card outlines at rest
-- `--border-active: #c9a84c` — selected card, active input
+- `--border-subtle: #24407a` — dividers, card outlines at rest
+- `--border-active: #e2b53e` — selected card, active input
 
 ## Typography & Spacing
 
 **Fonts**
 
-Two fonts only:
+Three faces, from one family plus Inter:
 
-- **Display: Cinzel** (Google Fonts) — for the logo, game title, wizard/jester card labels, and win screen. It reads as classic and slightly arcane without being unreadable.
-- **UI: Inter** (Google Fonts) — for everything else. Legible at small sizes, works great in dark UIs, widely supported.
+- **Display: Cinzel Decorative** (Google Fonts, 700) — the logo, page titles (`h1`), the win screen and the illuminated first letter of panel headings. Carved Roman capitals with a few medieval flourishes.
+- **Heading: Cinzel** (Google Fonts, 600/700) — section headings (`h2`), button labels, the "your turn" pill and Wizard/Jester card labels, where the decorative cut's flourishes would crowd small text.
+- **UI: Inter** (Google Fonts) — everything else: body, chat, scores, names, inputs. Legible at small sizes.
 
 ```css
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap');
-
---font-display: 'Cinzel', serif;
---font-ui: 'Inter', sans-serif;
+--font-display: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+--font-heading: 'Cinzel', Georgia, serif;
+--font-ui: 'Inter', system-ui, sans-serif;
 ```
 
 **Type scale**
 
 | Role | Size | Weight | Font |
 | --- | --- | --- | --- |
-| Logo / Win screen | 2.5rem | 700 | Cinzel |
-| Section heading | 1.25rem | 600 | Inter |
+| Logo / Win screen | 2.5rem | 700 | Cinzel Decorative |
+| Page title | 1.5rem | 700 | Cinzel Decorative |
+| Section heading | 1.25rem | 700 | Cinzel |
+| Button label | 0.875rem | 700 | Cinzel |
 | Body / chat | 1rem | 400 | Inter |
 | Label / metadata | 0.875rem | 500 | Inter |
 | Badge / tiny | 0.75rem | 600 | Inter |
@@ -105,9 +118,9 @@ Rule of thumb: padding inside a card or panel = `--space-6`. Gap between sibling
 **Border radius**
 
 - Cards: `8px` — a slight softening, not bubbly
-- Buttons: `6px`
+- Buttons: no radius; cut corners instead (`--notch: 6px`, a `clip-path` octagon)
 - Badges / chips: `999px` (pill)
-- Modals / panels: `12px`
+- Modals / panels: `4px` — near-square, like a manuscript frame
 
 ## Core Components
 
@@ -115,11 +128,14 @@ Define these once, reuse everywhere. Build them as your first components before 
 
 **1. Button**
 
-- **Primary** — gold bg (`--accent-gold`), dark text, `6px` radius. Use for: Start Game, Submit Bid, Play Card confirm.
-- **Secondary** — transparent bg, gold border, gold text. Use for: Leave Room, Cancel.
-- **Ghost** — no border, muted text (`--text-secondary`). Use for: View Scoreboard, toggle spectator.
-- **Danger** — red bg, white text. Use for: Quit Game, Admin revoke.
-- All buttons: `padding: 10px 20px`, `font-weight: 600`, `font-size: 0.875rem`, `transition: background 150ms ease`.
+Buttons are plaques: cut corners (`clip-path`), labels in Cinzel 700, letter-spaced. The frame is drawn with inset shadows, since `clip-path` would cut a border's corners and any outline; focus shows as a 3px inset ring in the label colour.
+
+- **Primary** — gold leaf (the `--gilt` gradient), dark text (`--text-on-gilt`), a dark gilt edge and a faint bevel. On hover a band of light (the glint) sweeps across once. Use for: Start Game, Submit Bid, Play Card confirm.
+- **Secondary** (the default) — a raised plaque (`--bg-elevated`) with a gold double rule (`--gold-rule`), gold text. Use for: Leave Room, Cancel.
+- **Ghost** — no plaque, muted text (`--text-secondary`). Use for: View Scoreboard, toggle spectator.
+- **Danger** — crimson gradient with a gold rule, white text, like a wax seal. Use for: Quit Game, Admin revoke.
+- All buttons: `padding: 10px 20px`, `font-size: 0.875rem`, at least 44×44px. Press sinks the plaque 1px and darkens it, like a stamp; hover brightens gold and crimson plaques rather than swapping their colour, and turns a secondary plaque's fill (centre and frame spacer together, via `--plaque-fill`) to the opaque `--bg-plaque-hover`.
+- Not plaques: ghost and link buttons, the cards in a hand, avatar tiles and the toast's close button. They drop the cut corners, frame and press-darkening, and show a normal 2px gold focus outline.
 - Disabled state: `opacity: 0.4`, `cursor: not-allowed`. Never remove the button from the DOM — just disable it.
 
 **2. Card (playing card)**
@@ -127,18 +143,23 @@ Define these once, reuse everywhere. Build them as your first components before 
 The most important component in the app.
 
 - Size: `80x112px` at rest. Scale to `60x84px` for tight hands.
-- Front: cream bg `#f5f0e8`, suit symbol top-left and bottom-right, rank center-large.
-- Back: dark green CSS repeating-gradient pattern (no image dependency).
+- Front: vellum bg (`--card-face`) with a thin inner rule, suit symbol top-left and bottom-right, rank center-large.
+- Back: royal blue with a gold lozenge pattern and a gilt double edge, all CSS (no image dependency).
 - Playable: full opacity, lift on hover (`transform: translateY(-8px)`).
 - Unplayable: `opacity: 0.35`, no hover, `cursor: not-allowed`.
 - Selected: `border: 2px solid var(--accent-gold)`, lifted.
-- Wizard card: gold border, label WIZARD in Cinzel.
-- Jester card: violet accent `#9b59b6`, label JESTER in Cinzel.
+- Wizard card: gilt ring with a gold glow, azure ink, label WIZARD in Cinzel, a star (✦) in the top-right corner.
+- Jester card: crimson ring and ink, label JESTER in Cinzel, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
+
+**Panels and modals**
+
+- Gold double rule (`4px double var(--gold-rule)`). Panels add a gilt diamond stud at each corner (one pseudo-element, masked to four diamonds). Modals scroll, which would clip studs, so they keep the rule only.
+- A panel's or modal's opening `h2` starts with an illuminated capital: the first letter in Cinzel Decorative, 1.45em, `--drop-cap`.
 
 **3. Input field**
 
 - Bg: `--bg-elevated`, border: `--border-subtle`, radius `6px`, padding `10px 14px`.
-- Focus: border → `--accent-gold`, glow `box-shadow: 0 0 0 3px rgba(201,168,76,0.2)`.
+- Focus: border → `--accent-gold`, glow `box-shadow: 0 0 0 3px var(--accent-gold-glow)`.
 - Error: border `--color-danger`, message below in `0.75rem`.
 
 **4. Player avatar chip**
@@ -160,14 +181,14 @@ Used in lobby, room player list, and game board seats.
 **6. Toast / notification**
 
 - Top-center, slides in, auto-dismisses after 3s.
-- Variants: info (blue), success (green), warning (gold), error (red).
+- Variants: info (blue), success (green), warning (orange), error (red).
 - Use for: invalid card rejection, disconnect notice, host transfer alert.
 
 ## Screen-by-Screen Guidance
 
 Key design decisions for each of your 10 flows, based on what matters most per screen.
 
-**Auth (Flow 1)** Center-column layout, max-width `400px`. Dark bg with a subtle card-pattern texture (CSS, not an image). Logo in Cinzel top-center. Single visible form at a time — Login, Register, or Reset, toggled by text links not tabs. The forced credential change screen should look like a warning: amber banner at top, same form layout below.
+**Auth (Flow 1)** Center-column layout, max-width `400px`. Dark bg with a faint gold lozenge pattern (CSS, not an image). Logo in gold-leaf Cinzel Decorative top-center. Single visible form at a time — Login, Register, or Reset, toggled by text links not tabs. The forced credential change screen should look like a warning: amber banner at top, same form layout below.
 
 **Lobby (Flow 2)** Two-panel layout: room list (left, \~65%) + presence sidebar (right, \~35%). Room cards show: room name, host avatar, player count (e.g. "3/6"), and a Join button. A user already in a game sees those controls disabled, with the reason as visible text (not a tooltip: phones can't hover); a full or started room says so on its card. Room summaries carry no host name or avatar yet, so cards show the room code instead. Empty state: centered illustration + "No rooms open — create one?" CTA. Real-time updates animate in (fade/slide), don't flash the whole list.
 
@@ -177,11 +198,11 @@ Key design decisions for each of your 10 flows, based on what matters most per s
 
 **Bidding Phase (Flow 5)** The game board stays visible behind a bidding panel. Show each player's seat and a "?" chip until their bid is locked. The active bidder sees a number picker (0 to N), large and touch-friendly. Uneven rule (round 2 onward): grey out the forbidden number with a tooltip explaining why. Scoreboard strip visible at top showing round number and bids so far.
 
-**Trick Phase (Flow 6)** This is the core loop — invest design time here. Layout: player hand at the bottom, trick play area (table center), other players' seats around the edges showing card-back stacks (count visible). The active player's turn is announced with a gold pulse on their seat + a "Your turn" banner. Played cards animate to the center table. Invalid play: card snaps back with a brief red flash + toast.
+**Trick Phase (Flow 6)** This is the core loop — invest design time here. Layout: player hand at the bottom, trick play area (table center), other players' seats around the edges showing card-back stacks (count visible). The active player's turn is announced with a candle-glow pulse on their seat + a gold-leaf "Your turn" pill that glows the same way. Played cards animate to the center table. Invalid play: card snaps back with a brief red flash + toast.
 
 **Round End / Scoring (Flow 7)** Full-screen modal overlay (not navigation). Shows each player in a results table: bid, won, delta (colored), new cumulative. Animate the delta numbers counting up. "Next Round" happens automatically — show a 3-second countdown so players can read the scores before it clears.
 
-**Game End (Flow 8)** Celebration moment — winner(s) get visual emphasis (gold crown, name in Cinzel, confetti burst). Full scoreboard below as a round-by-round table. 30-second countdown timer at the bottom: "Returning to lobby in 0:28…" with a Leave Now button for impatient players.
+**Game End (Flow 8)** Celebration moment — winner(s) get visual emphasis (gold crown, name in Cinzel Decorative, confetti burst). Full scoreboard below as a round-by-round table. 30-second countdown timer at the bottom: "Returning to lobby in 0:28…" with a Leave Now button for impatient players.
 
 **Player Drop (Flow 9)** Disconnect state: that player's seat dims, a disconnect icon replaces their avatar, and a 2-minute timer badge counts down on their seat. If the game pauses for their turn, show a "Game paused — waiting for reconnect" banner. The continue-or-end prompt (2-player scenario) is a modal with a 60s countdown — both players must see it and respond.
 
