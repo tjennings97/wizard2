@@ -114,13 +114,13 @@ Scoring is applied at the end of each round after all tricks have been played.
 - Example: Bid 3, won 3 → 20 + (3 × 10) = 50 points.
 - Example: Bid 0, won 0 → 20 + (0 × 10) = 20 points.
 
-**Overbid (won more tricks than bid):** The player loses 10 points for each trick over their bid. No base points are awarded.
-
-- Example: Bid 2, won 4 → −(2 × 10) = −20 points.
-
-**Underbid (won fewer tricks than bid):** The player loses 10 points for each trick under their bid. No base points are awarded.
+**Overbid (bid more tricks than won):** The player loses 10 points for each trick of difference between the bid and the tricks won. No base points are awarded.
 
 - Example: Bid 3, won 1 → −(2 × 10) = −20 points.
+
+**Underbid (bid fewer tricks than won):** The player loses 10 points for each trick of difference between the bid and the tricks won. No base points are awarded.
+
+- Example: Bid 2, won 4 → −(2 × 10) = −20 points.
 
 **Scores may go negative.** There is no floor on a player's cumulative score.
 

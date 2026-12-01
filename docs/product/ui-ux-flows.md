@@ -33,6 +33,26 @@ The `reason` comes from REST `details.reason` or the socket `session_error`. A f
 
 **Profile (`/profile`, from the lobby header):** Avatar, display name, password and recovery passphrase, each its own form. Changing the password or passphrase asks for the current password and signs out every other device (they see the `credential_change` notice above); this device stays signed in on a new session and its socket reconnects. The recovery passphrase must differ from the password. A new display name shows up straight away in lobby presence and in an open room's member list; a game in progress keeps the name it started with. Username is shown but cannot be changed. The avatar section shows the current avatar; "Change avatar" opens the picker, and saving sends the whole config. The new avatar shows on this device straight away; other players see it on their next lobby or room snapshot (no broadcast), and a game in progress keeps the avatar it started with. The Appearance section sets the theme for this device: Device (the default, following the phone or computer's light/dark setting), Light or Dark. It applies at once, is kept in the browser's local storage (not the account), and other devices keep their own setting.
 
+**Profile — Stats and history:** The top of the profile page, above the account forms. Data comes from `GET /users/me/metrics` and `GET /users/me/history`; how each figure is calculated is defined under "How the metrics are calculated" in the PRD. No charts and no per-game detail view (both deferred to the analytics dashboard).
+
+- **Stat tiles:** Games played (with the incomplete count beneath, e.g. "2 ended early"), Win rate, Bid accuracy (with overbid and underbid shares beneath), Average bid error, Average score per round, Perfect games. The Perfect games tile shows the total with a breakdown by game length beneath, longest first, e.g. "20 rounds ×1 · 8 rounds ×3". A figure with no data (null) shows "—".
+- **Win rate by player count:** a small table below the tiles, one row per player count with at least one completed game: player count, completed games, win rate.
+- **History list:** newest first, 20 per page with a "Load more" button. Each row shows: outcome badge (Win / Loss / Ended early) and placement ("2nd of 5"); a "Perfect" badge when `perfect` is true; final score; player count and rounds played of the game's total ("8 of 12 rounds"); date; opponents' avatars (display names in the row's accessible label); bid record ("5 exact · 2 overbid · 1 underbid"). Incomplete rows replace the placement with the reason, by `dropReason`: `player_quit` "Ended: you left", `player_timeout` "Ended: you lost connection", `mutual_end` "Ended early by agreement", `server_restart` "Ended: server restart", `time_limit` "Ended: 3-hour limit". Rows are not tappable.
+- **Empty state:** "No games yet. Your stats appear here after your first game." Tiles are not shown.
+- **Explanations:** every tile and the win-rate table has an ⓘ button (touch target ≥ 44×44px, labelled "How is this calculated?") that opens a short popover with the text below; it opens on tap or keyboard activation, never on hover alone, and closes on a second tap, Escape or tapping outside. The history list has one footnote beneath it. The text lives in one client module so later views reuse it.
+
+| Stat | Explanation shown to the player |
+| --- | --- |
+| Games played | Every game you were dealt into, including ones that ended early. |
+| Win rate | Wins ÷ completed games. Games that ended early (someone left, the server restarted, the 3-hour limit) don't count. Tied top scores all count as wins. |
+| Bid accuracy | Rounds where you won exactly the tricks you bid ÷ all rounds you've played, including rounds from games that ended early. Rounds that were cancelled and re-dealt don't count. |
+| Overbid / underbid | Overbid: you bid more tricks than you won. Underbid: you bid fewer tricks than you won. Each is shown as a share of all rounds you've played. |
+| Average bid error | On average, how many tricks your bid was off by. Exact rounds count as 0. |
+| Average score per round | Your total points ÷ rounds you've played, including rounds from games that ended early. |
+| Perfect games | Completed games where every one of your bids was exact, grouped by how many rounds the game had. |
+| Win rate by player count | Win rate for completed games of each size, by the number of players at the start. Sizes you haven't completed a game at aren't shown. |
+| *History footnote* | Placement: tied players share a place (1st, 1st, 3rd). Games that ended early show no placement, just the reason they ended. Opponents are shown with their current name and avatar. |
+
 ## Flow 2 — Lobby
 
 The lobby is the default screen for any authenticated user not in a game. All active rooms and the live presence list are pushed in real time via Socket.io.
@@ -135,8 +155,8 @@ After all N tricks are played, the server computes scores and decides whether to
 | Result | Score |
 | --- | --- |
 | Exact bid | +20 + (10 × tricks won) |
-| Overbid | −10 × (tricks over bid) |
-| Underbid | −10 × (tricks under bid) |
+| Overbid (bid more than won) | −10 × (bid − tricks won) |
+| Underbid (bid fewer than won) | −10 × (tricks won − bid) |
 
 Scores may go negative. Results written to `round_players`; `games.state` checkpoint written.
 

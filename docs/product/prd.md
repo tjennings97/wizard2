@@ -231,8 +231,8 @@ The lobby is the default landing page for authenticated users. It displays all a
 **Per-round scoring rules:**
 
 - Exact bid: 20 points + (10 × tricks won)
-- Overbid: −10 points × tricks over bid
-- Underbid: −10 points × tricks under bid
+- Overbid (bid more tricks than won): −10 points per trick between the bid and the tricks won
+- Underbid (bid fewer tricks than won): −10 points per trick between the bid and the tricks won
 - Scores may go negative; there is no floor
 
 **Running scoreboard (always visible):** During a game, all players and spectators see a persistent scoreboard showing each player's cumulative score, current round bid, and current tricks won. As tricks are won or lost mid-round, the over/under status updates live (e.g. "Bid 3 — Won 1 — Need 2 more").
@@ -254,19 +254,33 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 **Outcome metrics (per player, per game):**
 
-- Win / loss / incomplete result — incomplete applies when a player drops mid-game (their record) or when remaining players choose to end a 2-player game early (all remaining players' records); partial per-round stats up to the drop point are still recorded
+- Win / loss / incomplete result — incomplete applies when a player drops mid-game (their record) or when a game ends early for everyone (2-player mutual end, server restart, 3-hour time limit); partial per-round stats up to the drop point are still recorded
 - Total score and per-round score delta
 - Tricks won per round and total
 - Bid placed per round
-- Bid accuracy: exact / over / under per round
-- Bid error magnitude: tricks overbid or underbid per round
-- Bid error direction: ran over vs. ran under across a game
+- Bid accuracy per round: exact, overbid (bid more tricks than won) or underbid (bid fewer tricks than won)
+- Bid error magnitude: how many tricks the bid was off by, per round
+- Bid record per game: count of exact, overbid and underbid rounds, which shows whether the player ran over or under across that game
+- Final placement in the game (co-winners share 1st; the next place is skipped, e.g. 1st, 1st, 3rd)
 - Game player count and round count (for filtering and segmentation)
 - Win rate broken down by player count
 - Average score per round
-- Perfect game flag: bid exactly correct every round
+- Perfect game flag: bid exactly correct every round; perfect games are also counted by the game's round count, so an 8-round perfect game is told apart from a 20-round one
 
-* Game result flag: complete / incomplete, with drop reason (player quit, player timeout, 2-player mutual end) and player count at time of drop when incomplete
+* Game result flag: complete / incomplete, with drop reason (player quit, player timeout, 2-player mutual end, server restart, time limit) and player count at time of drop when incomplete
+
+**How the metrics are calculated:**
+
+- A **scored round** is a `round_players` row. Rounds voided by a player drop and re-dealt are never written, so they never count.
+- A **completed game** is one where the player's outcome is win or loss. An **incomplete** game is any other.
+- **Win rate, average score and perfect games use completed games only.** Incomplete games are counted (games played, incomplete total) and listed in history, but do not affect these figures, so a server restart, a time-limit game or another player quitting never lowers anyone's win rate. A game that reaches the 3-hour limit is incomplete however many rounds it played.
+- **Round-based figures use every scored round,** including rounds from games that later ended incomplete: bid accuracy, overbid and underbid rates, average bid error, average score per round, total tricks won.
+- **Co-winners** (tied top score) each record a win.
+- **Win rate by player count** uses the player count when the game started.
+- **Placement** is shown for completed games only.
+- A player with no completed games has no win rate or average score (shown as "—", not 0%).
+
+**Explaining the metrics to players:** Every metric shown on the profile has a short plain-language explanation of how it is calculated, reached by tapping an info button next to it (see UI/UX Flow Diagrams, Flow 1 Profile). The wording is kept in one place in the client so any later view reuses it.
 
 **Event log (for bot training and audit):**
 
@@ -285,7 +299,7 @@ All discrete game events are stored in an append-only `game_events` table with t
 
 The JSONB payload for each event type captures: player hand at time of action, all bids placed (for bid events and card play events), tricks won per player so far, trump suit, round and trick number, seat/play-order position, and the action taken. Trump declaration events capture the dealer's hand and declared suit. Trick completion events flag winning card type (Wizard / trump / suited / Jester).
 
-**Access:** Player history and metrics are scoped to the authenticated user and available upon login from their profile. A full analytics dashboard is deferred to a future release; raw data is collected now.
+**Access:** Player history and metrics are scoped to the authenticated user and shown on their profile (`GET /users/me/metrics`, `GET /users/me/history`). Players cannot see other players' metrics, and admins have no metrics view. A full analytics dashboard (charts, score trends, round-by-round detail for a past game) is deferred to a future release; raw data is collected now.
 
 ## Real-Time Communication
 
@@ -471,6 +485,6 @@ All SVG layers share a consistent coordinate system and viewBox so that any comb
 - **Bot players:** `BotPlayer` class stub is in place. Bots will be trained on the `game_events` event log data collected from real play. Bot implementation requires the event log schema to be stable, which it is as of this version.
 - **Camelot Edition deck:** A 60-card deck with the 2s removed and four new special cards (Holy Grail, Excalibur, Merlin, Morgan le Fay). The engine already selects rules by deck type, so Camelot is added as a new ruleset without changing the standard rules. See Camelot Edition (Future) in the Game Rules Reference for the rules, open questions, and remaining work.
 - **Public launch:** Registration opens, invite system retired or made optional, discovery and public lobby enabled. Requires review of rate limiting, abuse prevention, and CORS policy.
-- **Full analytics dashboard:** Metrics are collected now. A player-facing dashboard visualising bid accuracy, score trends, win rates by player count, and perfect game history is deferred.
+- **Full analytics dashboard:** Metrics are collected now, and the profile shows the headline figures and a game history list. A player-facing dashboard with charts of bid accuracy, score trends and win rates, and round-by-round detail for past games, is deferred.
 - **Horizontal scaling:** If game count grows beyond single-instance capacity, Socket.io can be adapted to use Redis pub/sub as a message broker, allowing multiple Express instances to share game state. Database connection pooling (e.g. PgBouncer) would be added at the same time.
 - **API versioning:** `/api/v1/` is in place. A `/api/v2/` prefix will be introduced only when breaking changes are required and backward compatibility must be maintained.
