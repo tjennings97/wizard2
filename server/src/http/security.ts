@@ -46,6 +46,26 @@ export function securityHeaders(cfg: Pick<Config, 'isProduction' | 'corsOrigin'>
   });
 }
 
+/**
+ * HTTP → HTTPS redirect (docs/operations/deployment-infrastructure.md, Railway Project Setup).
+ * Production only. TLS ends at Railway's edge, which forwards the original scheme in
+ * X-Forwarded-Proto; a request that arrived as plain http is sent to the same path on
+ * APP_ORIGIN with 308, which keeps the method and body. The target is always APP_ORIGIN, never
+ * the request's Host header, so a forged Host cannot turn this into an open redirect.
+ *
+ * A request without X-Forwarded-Proto (Railway's healthcheck, which calls the app's port
+ * directly) passes through. HSTS (above) makes browsers skip the http hop after the first visit.
+ */
+export function httpsRedirect(cfg: Pick<Config, 'isProduction' | 'corsOrigin'>): RequestHandler {
+  return (req, res, next) => {
+    if (!cfg.isProduction) return next();
+    const forwarded = req.headers['x-forwarded-proto'];
+    const proto = (Array.isArray(forwarded) ? forwarded[0] : forwarded ?? '').split(',')[0].trim().toLowerCase();
+    if (proto !== 'http') return next();
+    res.redirect(308, cfg.corsOrigin + req.originalUrl);
+  };
+}
+
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
