@@ -175,6 +175,10 @@ components:
 
     GameResultEntry:
       type: object
+      description: >
+        One game in the authenticated user's history. Built from their
+        game_results row, their round_players rows for the game, and the other
+        players' game_results rows.
       properties:
         gameId:
           type: string
@@ -182,23 +186,90 @@ components:
         outcome:
           type: string
           enum: [win, loss, incomplete]
+        dropReason:
+          type: string
+          enum: [player_quit, player_timeout, mutual_end, server_restart, time_limit]
+          nullable: true
+          description: Why the game ended early for this player. Null unless outcome is incomplete.
         finalScore:
           type: integer
+        placement:
+          type: integer
+          nullable: true
+          description: >
+            Final position by score, 1 = top. Tied players share a place and the
+            next place is skipped (1, 1, 3). Null for incomplete games.
+        placementOf:
+          type: integer
+          nullable: true
+          description: Number of players ranked (the player count at game end). Null when placement is null.
+        perfect:
+          type: boolean
+          description: True for a completed game in which every one of this player's bids was exact.
+        bidRecord:
+          type: object
+          description: This player's scored rounds in the game. The three counts add up to roundsPlayed.
+          properties:
+            exact:
+              type: integer
+            overbid:
+              type: integer
+              description: Rounds where the bid was higher than the tricks won.
+            underbid:
+              type: integer
+              description: Rounds where the bid was lower than the tricks won.
+        opponents:
+          type: array
+          description: >
+            Everyone else seated when the game started (every other
+            game_results row for the game), including players who later
+            dropped, ordered by final score, highest first. Display name and
+            avatar are the opponent's current values, not those at the time of
+            the game.
+          items:
+            type: object
+            properties:
+              userId:
+                type: string
+                format: uuid
+              displayName:
+                type: string
+              avatarConfig:
+                $ref: '#/components/schemas/AvatarConfig'
+              outcome:
+                type: string
+                enum: [win, loss, incomplete]
         roundsPlayed:
           type: integer
+          description: Scored rounds this player took part in.
         playerCount:
           type: integer
+          description: Players seated when the game started (the game's number of game_results rows).
         roundCount:
           type: integer
+          description: >
+            Rounds the game was set to last: the round_count locked into its
+            room's config at game start (the host's choice, at most
+            Math.floor(deck size ÷ playerCount)). Not recalculated when a
+            player drops.
         playedAt:
           type: string
           format: date-time
+          description: When the game started (games.started_at).
 
     PlayerMetrics:
       type: object
+      description: >
+        Totals for the authenticated user. A scored round is a round_players
+        row (voided, re-dealt rounds are never written). A completed game is
+        one with outcome win or loss. Win rate, average score and perfect games
+        use completed games only; round-based figures use every scored round,
+        including rounds from games that ended incomplete. Co-winners each
+        count a win. Rates are fractions from 0 to 1.
       properties:
         totalGames:
           type: integer
+          description: All games, including incomplete ones.
         wins:
           type: integer
         losses:
@@ -208,36 +279,69 @@ components:
         winRate:
           type: number
           format: float
+          nullable: true
+          description: wins ÷ (wins + losses). Null when there are no completed games.
         averageScore:
           type: number
           format: float
+          nullable: true
+          description: Mean final score over completed games. Null when there are no completed games.
+        roundsPlayed:
+          type: integer
+          description: Number of scored rounds. The base for every round-based figure below.
         averageScorePerRound:
           type: number
           format: float
+          nullable: true
+          description: Sum of score deltas ÷ roundsPlayed. Null when roundsPlayed is 0.
         totalTricksWon:
           type: integer
+          description: Sum of tricks won over all scored rounds.
         bidAccuracyRate:
           type: number
           format: float
-          description: Fraction of rounds where bid was exactly correct.
+          nullable: true
+          description: Exact rounds ÷ roundsPlayed. Null when roundsPlayed is 0.
         averageBidError:
           type: number
           format: float
-          description: Average absolute difference between bid and tricks won.
+          nullable: true
+          description: Mean of |bid − tricks won| over scored rounds (exact rounds count as 0). Null when roundsPlayed is 0.
         overbidRate:
           type: number
           format: float
+          nullable: true
+          description: >
+            Rounds where the bid was higher than the tricks won ÷ roundsPlayed.
+            bidAccuracyRate + overbidRate + underbidRate = 1. Null when
+            roundsPlayed is 0.
         underbidRate:
           type: number
           format: float
+          nullable: true
+          description: Rounds where the bid was lower than the tricks won ÷ roundsPlayed. Null when roundsPlayed is 0.
         perfectGames:
           type: integer
-          description: Games where every round bid was exact.
+          description: Completed games where every one of this player's bids was exact.
+        perfectGamesByRounds:
+          type: object
+          additionalProperties:
+            type: integer
+          description: >
+            perfectGames broken down by the game's round count. Keys are round
+            counts, values are counts of perfect games of that length, e.g.
+            {"8": 3, "20": 1}. Empty when perfectGames is 0.
+          example:
+            "8": 3
+            "20": 1
         winRateByPlayerCount:
           type: object
           additionalProperties:
             type: number
-          description: Keys are player counts ("3" through "10").
+          description: >
+            Win rate over completed games, by the player count when the game
+            started. Keys are player counts ("3" through "10"); a key is present
+            only when that count has at least one completed game.
 
     Invite:
       type: object
@@ -596,6 +700,9 @@ paths:
   /users/me/history:
     get:
       summary: Get the authenticated user's game history
+      description: >
+        The user's games, newest first (by game start). Includes incomplete
+        games. See GameResultEntry for how each field is derived.
       tags: [Users]
       security:
         - sessionCookie: []
@@ -645,6 +752,10 @@ paths:
   /users/me/metrics:
     get:
       summary: Get the authenticated user's performance metrics
+      description: >
+        Totals across all of the user's games. See PlayerMetrics for how each
+        figure is calculated. A user with no games gets zero counts, null
+        rates and empty breakdowns.
       tags: [Users]
       security:
         - sessionCookie: []

@@ -472,3 +472,30 @@ Implement the automated suites in docs/testing/test-plan.md and
 
 List every secret the workflows need so the owner can add them in GitHub.
 ```
+
+## 15. Player stats and history
+
+**Depends on:** 3 and 4 (so `round_players` and `game_results` are written for complete and incomplete games), 5 (the profile page).
+
+```
+Follow the preamble in docs/development/remaining-work.md.
+
+Build player stats and game history:
+
+1. Server: GET /users/me/metrics and GET /users/me/history per
+   docs/api/openapi-spec.md (PlayerMetrics, GameResultEntry), with the
+   calculation rules in "How the metrics are calculated" in
+   docs/product/prd.md. Compute in SQL over round_players and game_results
+   using the existing indexes; no caching or new tables. pytest covers each
+   rule: incomplete games left out of win rate, average score and perfect
+   games but their rounds counted; co-winners; tied placement (1, 1, 3);
+   perfectGamesByRounds keys; winRateByPlayerCount only for counts with a
+   completed game; null rates for a user with no games; one user cannot see
+   another's history.
+2. Client: the stats tiles, win-rate table, history list and ⓘ explanations
+   on /profile per "Profile — Stats and history" in
+   docs/product/ui-ux-flows.md. Keep the explanation text in one module.
+   Check at 375px and desktop width.
+3. Rename the overbid/underbid tests in server/src/engine/rules.test.ts to
+   match docs/product/game-rules.md (overbid = bid more tricks than won).
+```

@@ -109,8 +109,8 @@ Key schema notes:
 ## Scoring Rules
 
 - Exact bid: **+20 + (10 × tricks won)**
-- Overbid: **−10 × tricks over bid**
-- Underbid: **−10 × tricks under bid**
+- Overbid (bid more tricks than won): **−10 × (bid − tricks won)**
+- Underbid (bid fewer tricks than won): **−10 × (tricks won − bid)**
 - Scores may go negative; no floor
 
 ## Game Rules (key points)
