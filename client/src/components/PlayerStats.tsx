@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchMyHistory, fetchMyMetrics, type GameResultEntry, type PlayerMetrics } from '../api/stats';
 import { AVATAR_SIZE, Avatar } from './Avatar';
+import { CollapsiblePanel } from './CollapsiblePanel';
 import { InfoTip } from './InfoTip';
 import { STAT_EXPLANATIONS as EXPLAIN } from './statExplanations';
 import { useAction } from '../hooks/useAction';
@@ -12,6 +13,8 @@ import { useAction } from '../hooks/useAction';
  */
 
 const HISTORY_PAGE = 20;
+/** One id for the Stats panel in every state (loading, empty, loaded), so it stays as the player left it. */
+const STATS_PANEL = 'profile-stats';
 const NONE = '—';
 
 const percent = (rate: number | null) => (rate === null ? NONE : `${Math.round(rate * 100)}%`);
@@ -27,13 +30,23 @@ function ordinal(n: number): string {
   return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`;
 }
 
-const DROP_REASON_TEXT: Record<string, string> = {
-  player_quit: 'Ended: you left',
-  player_timeout: 'Ended: you lost connection',
-  mutual_end: 'Ended early by agreement',
-  server_restart: 'Ended: server restart',
-  time_limit: 'Ended: 3-hour limit',
-};
+/** Why an incomplete game ended, from the viewer's side: a quit or timeout is theirs only if they left. */
+function endedText({ dropReason, leftEarly }: GameResultEntry): string {
+  switch (dropReason) {
+    case 'player_quit':
+      return leftEarly ? 'Ended: you left' : 'Ended: the other players left';
+    case 'player_timeout':
+      return leftEarly ? 'Ended: you lost connection' : 'Ended: the other players left';
+    case 'mutual_end':
+      return 'Ended early by agreement';
+    case 'server_restart':
+      return 'Ended: server restart';
+    case 'time_limit':
+      return 'Ended: 3-hour limit';
+    default:
+      return 'Ended early';
+  }
+}
 
 const OUTCOME_TEXT = { win: 'Win', loss: 'Loss', incomplete: 'Ended early' } as const;
 
@@ -63,20 +76,30 @@ export function PlayerStats() {
 
   const loadMore = () =>
     more.run(async () => {
-      const h = await fetchMyHistory({ page: page + 1, limit: HISTORY_PAGE });
-      // A game that ended since the first page shifts the pages by one; skip anything already shown.
-      setGames((shown) => {
-        const seen = new Set(shown.map((g) => g.gameId));
-        return [...shown, ...h.data.filter((g) => !seen.has(g.gameId))];
-      });
-      setTotal(h.total);
-      setPage(page + 1);
+      const next = page + 1;
+      const h = await fetchMyHistory({ page: next, limit: HISTORY_PAGE });
+      if (h.total === total) {
+        setGames((shown) => [...shown, ...h.data]);
+        setPage(next);
+        return;
+      }
+      // A game ended since the list loaded, so every page has shifted. Re-read the pages shown so
+      // far plus the next one (and the stats, which are out of date too) rather than append rows
+      // from a shifted page, which would repeat one game and never reach the new one.
+      const [m, ...pages] = await Promise.all([
+        fetchMyMetrics(),
+        ...Array.from({ length: next }, (_, i) => fetchMyHistory({ page: i + 1, limit: HISTORY_PAGE })),
+      ]);
+      const seen = new Set<string>();
+      setGames(pages.flatMap((p) => p.data).filter((g) => !seen.has(g.gameId) && seen.add(g.gameId)));
+      setTotal(pages[pages.length - 1].total);
+      setMetrics(m);
+      setPage(next);
     });
 
   if (!metrics) {
     return (
-      <section className="panel" aria-busy={load.busy}>
-        <h2>Stats</h2>
+      <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
         {load.error ? (
           <>
             <p className="error" role="alert">
@@ -87,28 +110,26 @@ export function PlayerStats() {
             </button>
           </>
         ) : (
-          <p className="muted">Loading your stats…</p>
+          <p className="muted" aria-busy={load.busy}>
+            Loading your stats…
+          </p>
         )}
-      </section>
+      </CollapsiblePanel>
     );
   }
 
   if (metrics.totalGames === 0) {
     return (
-      <section className="panel">
-        <h2>Stats</h2>
+      <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
         <p className="muted">No games yet. Your stats appear here after your first game.</p>
-      </section>
+      </CollapsiblePanel>
     );
   }
 
   return (
     <>
       <StatsPanel m={metrics} />
-      <section className="panel">
-        <h2>
-          History <span className="count">{total}</span>
-        </h2>
+      <CollapsiblePanel storageId="profile-history" title="History" extra={<span className="count">{total}</span>}>
         <ul className="history">
           {games.map((g) => (
             <HistoryRow key={g.gameId} game={g} />
@@ -127,7 +148,7 @@ export function PlayerStats() {
           </p>
         )}
         <p className="hint spaced">{EXPLAIN.historyFootnote}</p>
-      </section>
+      </CollapsiblePanel>
     </>
   );
 }
@@ -153,8 +174,7 @@ function StatsPanel({ m }: { m: PlayerMetrics }) {
   const counts = Object.keys(m.winRateByPlayerCount).sort((a, b) => Number(a) - Number(b));
 
   return (
-    <section className="panel">
-      <h2>Stats</h2>
+    <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
       <ul className="stat-grid">
         <Tile
           label="Games played"
@@ -224,7 +244,7 @@ function StatsPanel({ m }: { m: PlayerMetrics }) {
           </table>
         </div>
       )}
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -232,7 +252,7 @@ function HistoryRow({ game: g }: { game: GameResultEntry }) {
   const standing =
     g.placement !== null && g.placementOf !== null
       ? `${ordinal(g.placement)} of ${g.placementOf}`
-      : (g.dropReason && DROP_REASON_TEXT[g.dropReason]) || 'Ended early';
+      : endedText(g);
   const played = new Date(g.playedAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const names = g.opponents.map((o) => o.displayName).join(', ');
   const { exact, overbid, underbid } = g.bidRecord;
@@ -245,7 +265,8 @@ function HistoryRow({ game: g }: { game: GameResultEntry }) {
           {g.perfect && <span className="badge perfect">Perfect</span>}
           <span>{standing}</span>
         </span>
-        <span className="history-score" aria-label={`Final score ${scoreText(g.finalScore)}`}>
+        <span className="history-score">
+          <span className="visually-hidden">Final score </span>
           {scoreText(g.finalScore)}
         </span>
       </div>

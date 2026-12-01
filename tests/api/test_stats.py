@@ -233,7 +233,7 @@ class TestHistory:
         assert (body["total"], body["page"], body["limit"]) == (1, 1, 20)
         e = body["data"][0]
         assert e["gameId"] == game_id
-        assert (e["outcome"], e["dropReason"], e["finalScore"]) == ("loss", None, 0)
+        assert (e["outcome"], e["dropReason"], e["leftEarly"], e["finalScore"]) == ("loss", None, False, 0)
         # Ties share 1st; the next place is 3rd. Only the three who finished are ranked.
         assert (e["placement"], e["placementOf"]) == (3, 3)
         assert e["perfect"] is False
@@ -289,7 +289,7 @@ class TestHistory:
 
     @pytest.mark.parametrize(
         "params,field",
-        [({"page": "0"}, "page"), ({"limit": "101"}, "limit"), ({"limit": "x"}, "limit"), ({"outcome": "draw"}, "outcome")],
+        [({"page": "0"}, "page"), ({"page": "1000001"}, "page"), ({"limit": "101"}, "limit"), ({"limit": "x"}, "limit"), ({"outcome": "draw"}, "outcome")],
     )
     def test_invalid_query_is_400(self, players, params: Dict[str, str], field: str):
         (me, _), = players(1)

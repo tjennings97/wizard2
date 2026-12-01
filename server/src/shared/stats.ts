@@ -31,6 +31,8 @@ export interface GameResultEntry {
   gameId: string;
   outcome: GameOutcome;
   dropReason: DropReason | null;
+  /** This player quit or timed out before the game ended (dropReason is then their own). */
+  leftEarly: boolean;
   finalScore: number;
   placement: number | null;
   placementOf: number | null;

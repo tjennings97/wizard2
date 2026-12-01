@@ -220,10 +220,55 @@ export async function abandonedGameFor(userId: string, conn: Conn = db): Promise
 }
 
 /**
+ * The players who started a game (its game_started event) but are no longer seated: those who quit
+ * or timed out before a restart. Each gets the game_results row a normal game end would have
+ * written for them: incomplete with their own reason (their user_left event: voluntary = quit,
+ * timeout = timed out), their score when they left (the checkpoint's droppedPlayers, else their
+ * scored rounds) and the rounds scored with them.
+ */
+async function departedPlayers(
+  trx: Knex.Transaction,
+  gameId: string,
+  state: GameState | null,
+  seated: Set<string>,
+): Promise<GameResultRow[]> {
+  const started: { players: { user_id: string }[] } | undefined = (
+    await trx('game_events').where({ game_id: gameId, event_type: 'game_started' }).orderBy('seq').first('sent_payload')
+  )?.sent_payload;
+  const departed = (started?.players ?? []).map((p) => p.user_id).filter((id) => !seated.has(id));
+  if (departed.length === 0) return [];
+
+  const left: { actor_user_id: string; reason: string | null }[] = await trx('game_events')
+    .where({ game_id: gameId, event_type: 'user_left' })
+    .whereIn('actor_user_id', departed)
+    .orderBy('seq')
+    .select('actor_user_id', trx.raw(`sent_payload ->> 'reason' AS reason`));
+  const reasonOf = new Map(left.map((e) => [e.actor_user_id, e.reason]));
+
+  const tallies: { user_id: string; rounds: string; score: string | null }[] = await trx('round_players as rp')
+    .join('rounds as r', 'r.id', 'rp.round_id')
+    .where('r.game_id', gameId)
+    .whereIn('rp.user_id', departed)
+    .groupBy('rp.user_id')
+    .select('rp.user_id', trx.raw('count(*) AS rounds'), trx.raw('sum(rp.score_delta) AS score'));
+  const tallyOf = new Map(tallies.map((t) => [t.user_id, t]));
+  const checkpointScore = new Map((state?.droppedPlayers ?? []).map((d) => [d.userId, d.finalScore]));
+
+  return departed.map((userId) => ({
+    userId,
+    finalScore: checkpointScore.get(userId) ?? Number(tallyOf.get(userId)?.score ?? 0),
+    outcome: 'incomplete',
+    dropReason: reasonOf.get(userId) === 'timeout' ? 'player_timeout' : 'player_quit',
+    roundsPlayed: Number(tallyOf.get(userId)?.rounds ?? 0),
+  }));
+}
+
+/**
  * Startup cleanup after a restart (docs/operations/backup-recovery.md): the in-memory games are
  * gone, so every in_progress game is abandoned. In one transaction: the game is set incomplete
  * with drop_reason server_restart; each player still seated gets a game_results row (outcome
- * incomplete, their score at the last checkpoint); the room is closed and its members marked
+ * incomplete, their score at the last checkpoint); so does each player who left earlier in the
+ * game, as at a normal game end (see departedPlayers); the room is closed and its members marked
  * left. rounds and round_players are kept as they are. Idempotent: a second run finds nothing.
  * Returns the games it closed.
  */
@@ -246,17 +291,16 @@ export async function abandonInProgressGames(conn: Knex = db): Promise<{ gameId:
         player_count_at_drop: seated.length,
         ended_at: trx.fn.now(),
       });
-      await insertResults(
-        trx,
-        g.id,
-        seated.map((m) => ({
+      await insertResults(trx, g.id, [
+        ...seated.map((m) => ({
           userId: m.user_id,
           finalScore: g.state?.scores?.[m.user_id] ?? 0,
-          outcome: 'incomplete',
-          dropReason: 'server_restart',
+          outcome: 'incomplete' as const,
+          dropReason: 'server_restart' as const,
           roundsPlayed: Number(n),
         })),
-      );
+        ...(await departedPlayers(trx, g.id, g.state, new Set(seated.map((m) => m.user_id)))),
+      ]);
       await trx('rooms').where({ id: g.room_id, state: 'in_progress' }).update({ state: 'closed', closed_at: trx.fn.now() });
       await trx('room_members').where({ room_id: g.room_id }).whereNull('left_at').update({ left_at: trx.fn.now() });
       closed.push({ gameId: g.id, roomId: g.room_id, players: seated.length });

@@ -190,7 +190,17 @@ components:
           type: string
           enum: [player_quit, player_timeout, mutual_end, server_restart, time_limit]
           nullable: true
-          description: Why the game ended early for this player. Null unless outcome is incomplete.
+          description: >
+            Why the game ended early for this player. Null unless outcome is
+            incomplete. player_quit / player_timeout is the leaver's reason: when
+            a drop leaves one player, that player's row carries it too, so read it
+            with leftEarly.
+        leftEarly:
+          type: boolean
+          description: >
+            True when this player quit or timed out before the game ended (their
+            dropReason is then their own). False for a player who was still
+            seated when it ended, including when the others leaving ended it.
         finalScore:
           type: integer
         placement:
@@ -720,6 +730,8 @@ paths:
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:
@@ -1585,6 +1597,8 @@ Responses that carry a one-time secret (`POST /admin/invites`, `POST /admin/user
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:
@@ -1652,6 +1666,8 @@ Responses that carry a one-time secret (`POST /admin/invites`, `POST /admin/user
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:

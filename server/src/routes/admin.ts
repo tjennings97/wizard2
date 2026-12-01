@@ -4,7 +4,7 @@ import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
-import { queryInt } from '../http/query';
+import { MAX_PAGE, queryInt } from '../http/query';
 import { logger } from '../logger';
 import {
   generateInviteCode,
@@ -289,7 +289,7 @@ export function createAdminRouter(): Router {
       if (role !== undefined && !(ROLES as readonly unknown[]).includes(role)) {
         fields.role = `Must be one of: ${ROLES.join(', ')}.`;
       }
-      const page = queryInt(req.query.page, 'page', 1, Number.MAX_SAFE_INTEGER, fields) ?? 1;
+      const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
       const limit = queryInt(req.query.limit, 'limit', 1, USERS_PAGE_MAX, fields) ?? USERS_PAGE_DEFAULT;
       if (Object.keys(fields).length > 0) throw validationError(fields);
 
@@ -326,7 +326,7 @@ export function createAdminRouter(): Router {
       if (status !== undefined && !(BUG_STATUSES as readonly unknown[]).includes(status)) {
         fields.status = `Must be one of: ${BUG_STATUSES.join(', ')}.`;
       }
-      const page = queryInt(req.query.page, 'page', 1, Number.MAX_SAFE_INTEGER, fields) ?? 1;
+      const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
       const limit = queryInt(req.query.limit, 'limit', 1, BUG_REPORTS_PAGE_MAX, fields) ?? BUG_REPORTS_PAGE_DEFAULT;
       if (Object.keys(fields).length > 0) throw validationError(fields);
 

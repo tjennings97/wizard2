@@ -2700,3 +2700,55 @@ button.info-tip:focus-visible > span {
   border-color: var(--color-success);
   color: var(--color-success);
 }
+
+/* Collapsible panels (components/CollapsiblePanel.tsx): the whole heading is the toggle, a 44px+
+ * target with a chevron at the right. Not a plaque: it reads as the panel's heading. */
+.panel.collapsible > h2 {
+  margin: 0;
+}
+.panel.collapsible > h2 + .panel-body {
+  margin-top: var(--space-3);
+}
+button.panel-toggle {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 36px 0 0;
+  margin: -6px 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+button.panel-toggle::first-letter {
+  font-family: var(--font-display);
+  font-size: 1.45em;
+  line-height: 0.8;
+  color: var(--drop-cap);
+}
+button.panel-toggle:active:not(:disabled) {
+  transform: none;
+  filter: none;
+}
+button.panel-toggle:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+.panel-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--accent-gold);
+  border-bottom: 2px solid var(--accent-gold);
+  transform: translateY(-70%) rotate(45deg);
+  transition: transform var(--duration-normal) var(--ease-standard);
+}
+.panel-toggle[aria-expanded='false'] .panel-chevron {
+  transform: translateY(-50%) rotate(-45deg);
+}

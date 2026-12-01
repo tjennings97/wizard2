@@ -33,6 +33,7 @@ interface GameRow {
   round_count: number;
   placement: number | null;
   placement_of: number | null;
+  left_early: boolean;
   exact: number;
   overbid: number;
   underbid: number;
@@ -44,9 +45,10 @@ interface GameRow {
 /**
  * One row per game the user has a result in, newest first, with their placement and their scored
  * rounds totalled.
- * - playerCount: the game's game_results rows (every player seated at the start gets one).
- * - roundCount: the config the engine ran with (games.state), else the room's stored round_count,
- *   else the default for the player count (the room never set one).
+ * - playerCount and roundCount: from the game's game_started event, written when the game starts.
+ *   Fallbacks for a game without one (seeded data): the game's game_results rows (every player
+ *   seated at the start gets one) and the round count from the games.state checkpoint, the room's
+ *   stored round_count, or the default for the player count.
  * - placement: rank by final score among the players who finished (win or loss); ties share a
  *   place and the next is skipped. Null for an incomplete result.
  */
@@ -56,8 +58,18 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
     .join('games as g', 'g.id', 'gr.game_id')
     .join('rooms as rm', 'rm.id', 'g.room_id')
     .joinRaw(
+      `LEFT JOIN LATERAL (
+         SELECT e.sent_payload AS payload FROM game_events e
+          WHERE e.game_id = gr.game_id AND e.event_type = 'game_started'
+          ORDER BY e.seq LIMIT 1
+       ) st ON true`,
+    )
+    .joinRaw(
       `CROSS JOIN LATERAL (
-         SELECT count(*)::int AS player_count FROM game_results x WHERE x.game_id = gr.game_id
+         SELECT coalesce(
+                  jsonb_array_length(st.payload -> 'players'),
+                  (SELECT count(*)::int FROM game_results x WHERE x.game_id = gr.game_id)
+                ) AS player_count
        ) pc`,
     )
     .joinRaw(
@@ -94,13 +106,24 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
       'g.started_at',
       'pc.player_count',
       conn.raw(
-        `coalesce((g.state -> 'config' ->> 'roundCount')::int,
+        `coalesce((st.payload ->> 'round_count')::int,
+                  (g.state -> 'config' ->> 'roundCount')::int,
                   (rm.config ->> 'round_count')::int,
                   floor(?::numeric / greatest(pc.player_count, 1))::int) AS round_count`,
         [STANDARD_DECK_SIZE],
       ),
       'pl.placement',
       'pl.placement_of',
+      // This player quit or timed out. Their drop_reason alone can't tell: when a drop leaves one
+      // player, that player's row carries the leaver's reason too. The leavers are the ones in
+      // the final checkpoint's droppedPlayers; the restart cleanup gives the seated players
+      // server_restart, so a quit/timeout row that differs from the game's reason is a leaver.
+      conn.raw(
+        `(gr.drop_reason IN ('player_quit', 'player_timeout')
+          AND (g.drop_reason IS DISTINCT FROM gr.drop_reason
+               OR coalesce(g.state -> 'droppedPlayers', '[]'::jsonb)
+                    @> jsonb_build_array(jsonb_build_object('userId', gr.user_id::text)))) AS left_early`,
+      ),
       'rs.exact',
       'rs.overbid',
       'rs.underbid',
@@ -197,6 +220,7 @@ function toEntry(r: GameRow, opponents: OpponentRow[]): GameResultEntry {
     gameId: r.game_id,
     outcome: r.outcome,
     dropReason: r.outcome === 'incomplete' ? r.drop_reason : null,
+    leftEarly: r.left_early,
     finalScore: r.final_score,
     placement: r.placement,
     placementOf: r.placement === null ? null : r.placement_of,

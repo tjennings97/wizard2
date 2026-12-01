@@ -11,7 +11,7 @@ import { rotateSession, setSessionCookie } from '../auth/sessions';
 import { useIssuedTraceId } from '../http/trace';
 import { toPublicUser, type UserRow } from '../auth/users';
 import { BodyValidator } from '../auth/validation';
-import { queryInt } from '../http/query';
+import { MAX_PAGE, queryInt } from '../http/query';
 import { GAME_OUTCOMES, type GameOutcome } from '../shared/stats';
 import { getHistory, getPlayerMetrics } from '../stats/queries';
 
@@ -172,7 +172,7 @@ usersRouter.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     const fields: Record<string, string> = {};
-    const page = queryInt(req.query.page, 'page', 1, Number.MAX_SAFE_INTEGER, fields) ?? 1;
+    const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
     const limit = queryInt(req.query.limit, 'limit', 1, HISTORY_PAGE_MAX, fields) ?? HISTORY_PAGE_DEFAULT;
     const outcome = req.query.outcome;
     if (outcome !== undefined && !(GAME_OUTCOMES as readonly unknown[]).includes(outcome)) {

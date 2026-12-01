@@ -150,7 +150,7 @@ Composite PK: `(round_id, user_id)`.
 
 ## Data Dictionary — game\_results
 
-Per-player outcome record for each game. Written at game end (complete or incomplete), for every player who was seated, including those who quit or timed out: they get `outcome = incomplete` with their own `drop_reason` (`player_quit` / `player_timeout`), their score when they left and the rounds scored before they left. The startup cleanup writes rows only for the players still seated.
+Per-player outcome record for each game. Written at game end (complete or incomplete), for every player who was seated, including those who quit or timed out: they get `outcome = incomplete` with their own `drop_reason` (`player_quit` / `player_timeout`), their score when they left and the rounds scored before they left. The startup cleanup writes the same rows: the players still seated get `server_restart`, and each player who left earlier in the game (from its `game_started` event) gets their own reason (from their `user_left` event), their score when they left and the rounds scored with them.
 
 | Column | Type | Nullable | Constraints | Description |
 | --- | --- | --- | --- | --- |
