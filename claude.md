@@ -188,11 +188,11 @@ Key schema notes:
 ## Environment Variables
 
 Required (validated at startup via `config.ts`):
-- Database URL
-- Session secret
-- Socket.io config
-- Prometheus bearer token
+- `DATABASE_URL`
+- `SESSION_SECRET`
+- `PROMETHEUS_TOKEN`
 - `NODE_ENV` (`development` | `production`)
+- `APP_ORIGIN` (production only; `https://` origin)
 
 Local dev: `.env` file (not committed). See `.env.example` for required keys.
 
@@ -200,9 +200,10 @@ Local dev: `.env` file (not committed). See `.env.example` for required keys.
 
 - **Platform:** Railway — single service, single domain
 - **Environments:** local dev and production only; no staging. E2E tests run in CI on every PR; k6 performance tests run on a CI schedule
-- **Deploy:** Auto-deploy on push to `main` branch (GitHub); PRs to `main` must pass CI
+- **Deploy:** Auto-deploy on push to `master` branch (GitHub); PRs to `master` must pass CI. Service settings live in the Railway dashboard (no `railway.json`)
+- **Migrations:** Railway pre-deploy command `npm run migrate:latest -w server`; forward-only (never rolled back in production; each migration must keep the previous deployment's code working)
 - **Rollback:** Railway deploy history UI
-- **TLS:** Let's Encrypt via Railway; HTTP redirected to HTTPS; WebSocket connections upgrade to WSS
+- **TLS:** Let's Encrypt via Railway; HTTP redirected to HTTPS (`httpsRedirect`, production only); WebSocket connections upgrade to WSS
 - **Budget:** $10–20/month target
 
 ## What's Out of Scope (This Version)

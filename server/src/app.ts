@@ -6,7 +6,7 @@ import path from 'path';
 import { config } from './config';
 import { errorHandler } from './http/errors';
 import { requestMetrics } from './metrics/http';
-import { securityHeaders } from './http/security';
+import { httpsRedirect, securityHeaders } from './http/security';
 import { createApiRouter, type ApiDeps } from './routes';
 
 export function createApp(deps: ApiDeps) {
@@ -17,6 +17,8 @@ export function createApp(deps: ApiDeps) {
 
   // First, so it times the whole request and sees every response, errors included.
   app.use(requestMetrics());
+  // Production: plain-http requests (X-Forwarded-Proto: http from Railway's edge) go to https.
+  app.use(httpsRedirect(config));
   // Security headers on every response (HSTS in production only): docs/architecture/security.md §4.
   app.use(securityHeaders(config));
   // Production allows only the production origin; development allows the Vite dev server.

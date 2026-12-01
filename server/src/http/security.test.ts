@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { jsonRouter, requireJsonContentType, securityHeaders } from './security';
+import { httpsRedirect, jsonRouter, requireJsonContentType, securityHeaders } from './security';
 
 function appFor(isProduction: boolean) {
   const app = express();
@@ -103,5 +103,47 @@ describe('jsonRouter', () => {
 
   it('leaves GET routes alone', async () => {
     await request(app).get('/r').expect(200);
+  });
+});
+
+describe('httpsRedirect', () => {
+  const ORIGIN = 'https://wizard.example.com';
+  function redirectApp(isProduction: boolean) {
+    const app = express();
+    app.use(httpsRedirect({ isProduction, corsOrigin: isProduction ? ORIGIN : 'http://localhost:5173' }));
+    app.all('*', (_req, res) => res.status(200).json({ ok: true }));
+    return app;
+  }
+
+  it('sends a plain-http request in production to the same path on APP_ORIGIN with 308', async () => {
+    const res = await request(redirectApp(true)).get('/room/abc?x=1').set('X-Forwarded-Proto', 'http');
+    expect(res.status).toBe(308);
+    expect(res.headers.location).toBe(`${ORIGIN}/room/abc?x=1`);
+  });
+
+  it('keeps the method: a POST is redirected with 308, not turned into a GET', async () => {
+    const res = await request(redirectApp(true)).post('/api/v1/auth/login').set('X-Forwarded-Proto', 'http');
+    expect(res.status).toBe(308);
+    expect(res.headers.location).toBe(`${ORIGIN}/api/v1/auth/login`);
+  });
+
+  it('redirects to APP_ORIGIN, never to the Host header', async () => {
+    const res = await request(redirectApp(true)).get('/').set('X-Forwarded-Proto', 'http').set('Host', 'evil.example');
+    expect(res.headers.location).toBe(`${ORIGIN}/`);
+  });
+
+  it('uses the first value when proxies appended more', async () => {
+    const res = await request(redirectApp(true)).get('/').set('X-Forwarded-Proto', 'http, https');
+    expect(res.status).toBe(308);
+  });
+
+  it('passes https requests and requests without the header (the healthcheck)', async () => {
+    expect((await request(redirectApp(true)).get('/').set('X-Forwarded-Proto', 'https')).status).toBe(200);
+    expect((await request(redirectApp(true)).get('/health')).status).toBe(200);
+  });
+
+  it('does nothing outside production', async () => {
+    const res = await request(redirectApp(false)).get('/').set('X-Forwarded-Proto', 'http');
+    expect(res.status).toBe(200);
   });
 });

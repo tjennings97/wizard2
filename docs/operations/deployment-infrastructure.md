@@ -17,11 +17,11 @@ Two environments are defined, matching the Test Plan. There is no staging enviro
 | Environment | Purpose | Railway environment name | Auto-deploy branch |
 | --- | --- | --- | --- |
 | Dev | Day-to-day development and local testing | `development` | None (local only; not hosted) |
-| Prod | Live application | `production` | `main` |
+| Prod | Live application | `production` | `master` (the repository's default branch) |
 
 **Dev** runs locally. Developers use a `.env` file (never committed to source control) and a local Postgres instance. No Railway service is provisioned for dev.
 
-**Prod** is the live environment. It deploys automatically when changes are pushed to `main`. A change reaches `main` only through a pull request whose CI checks pass (see Deploy Pipeline).
+**Prod** is the live environment. It deploys automatically when changes are pushed to `master`. A change reaches `master` only through a pull request whose CI checks pass (see Deploy Pipeline).
 
 ## Railway Project Setup
 
@@ -36,16 +36,30 @@ One Railway project contains the production environment, which provisions two se
 
 **Environment variables.** All configuration is stored as Railway environment variables, scoped per environment. Variables are never committed to source control. The application validates all required variables on startup and fails loudly if any are missing. Variable categories:
 
-- Database URL
-- Session secret
-- Socket.io config
-- Prometheus bearer token
-- `NODE_ENV` / environment name (`development` / `production`)
+- `DATABASE_URL`: set to the reference `${{wizard-db.DATABASE_URL}}`, which resolves to the private internal hostname
+- `SESSION_SECRET`: a long random string (`openssl rand -hex 32`)
+- `PROMETHEUS_TOKEN`: the bearer token for `/api/v1/metrics` (`openssl rand -hex 32`); Grafana Cloud uses the same value
+- `NODE_ENV`: `production`
 - `APP_ORIGIN`: the public origin the app is served from, for example `https://wizard.example.com` (scheme and host, no path or trailing slash). It is required when `NODE_ENV=production` and must be `https://`: the server refuses to start without it or with an `http://` value. Use the custom domain once attached; until then, the Railway-generated domain (`https://<name>.up.railway.app`). Update it if the domain changes.
-- `TRUST_PROXY_HOPS` (optional): proxy hops to trust for the client IP. It defaults to `1` in production, which matches Railway's single edge proxy.
+- `TRUST_PROXY_HOPS` (optional): proxy hops to trust for the client IP. It defaults to `1` in production, which matches Railway's single edge proxy. Confirm this after the first deploy (see Verify After Deploy).
 - `RATE_LIMIT_LOGIN`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_RESET_PASSWORD`, `RATE_LIMIT_BUG_REPORTS`, `RATE_LIMIT_CURRENT_PASSWORD` (optional): raise a REST rate limit's request count. Leave them unset in production; the defaults are the minimums in `docs/architecture/security.md` §6, and the server refuses to start on a lower value.
 
 **Private networking.** The Postgres service is not exposed to the public internet. The application connects via Railway's internal hostname.
+
+**Service settings (`wizard-app`).** Entered in the Railway dashboard (service → Settings). They are not kept in a `railway.json`: Railway has deprecated config-as-code files (existing ones stop working on 2027-01-01).
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Source branch | `master` | Auto-deploys every push to `master` |
+| Builder | Railpack (default) | Detects the npm workspaces from the root `package.json` |
+| Build command | `npm run build` (default from the root `package.json`) | Builds `client/dist`, then `server/dist` |
+| Start command | `npm start` (default) | `node server/dist/index.js`; serves the client, the API and Socket.io on Railway's `PORT` |
+| Pre-deploy command | `npm run migrate:latest -w server` | Applies pending migrations before the new version goes live (see Database Migrations) |
+| Pre-deploy timeout | `300` seconds | Without one, a hung migration holds the deploy in progress forever instead of failing it |
+| Healthcheck path | `/health` | Railway makes the new deployment live only after this returns 2xx. It is checked at deploy time only, not monitored afterwards |
+| Variable `RAILPACK_NODE_VERSION` | `20` | Runs production on the Node major that `.nvmrc` and CI use. Without it Railpack resolves `engines.node` (`>=20`) itself |
+
+**HTTP to HTTPS.** TLS ends at Railway's edge. The app also redirects any request that reaches it with `X-Forwarded-Proto: http` to the same path on `APP_ORIGIN` (`308`, `httpsRedirect` in `server/src/http/security.ts`), and HSTS (production only) keeps browsers on HTTPS after the first visit. Requests without that header, such as Railway's healthcheck, pass through.
 
 ## Deploy Pipeline
 
@@ -55,14 +69,24 @@ Deployment is triggered by Git branch pushes. Railway autodeploy handles the act
 
 | Branch | Deploys to | Who merges |
 | --- | --- | --- |
-| `main` | Production | Merge from feature branches only after all PR checks pass |
-| Feature branches | Nowhere (CI only) | Developer opens PR targeting `main` |
+| `master` | Production | Merge from feature branches only after all PR checks pass |
+| Feature branches | Nowhere (CI only) | Developer opens PR targeting `master` |
 
-**Merge gate.** Defined in the Test Plan and enforced by the CI pipeline: all unit, integration, API, WebSocket, and E2E tests must pass on the PR, run against the app and a throwaway Postgres started in the CI job, before merge to `main` is permitted.
+**Merge gate.** Defined in the Test Plan and enforced by the CI pipeline: all unit, integration, API, WebSocket, and E2E tests must pass on the PR, run against the app and a throwaway Postgres started in the CI job, before merge to `master` is permitted.
 
 **Performance.** k6 tests run on a schedule rather than on each PR. A threshold breach must be resolved or explicitly overridden before the next release.
 
 **Rollback.** See Rollback section.
+
+## Database Migrations
+
+Decided 2026-12-01 (was OD-2).
+
+**How they run.** Railway's pre-deploy command, `npm run migrate:latest -w server`, runs after each build and before the new deployment goes live. It runs in its own container with the service's variables and private network, so it reaches `wizard-db` through `DATABASE_URL`. If it exits non-zero, Railway does not proceed with the deploy; the failure is in the deploy log. Migrations are TypeScript files in `server/migrations/`, run through `tsx`, which is therefore a runtime dependency of the server rather than a dev dependency. Knex records applied files in `knex_migrations`, so a deploy with no new migration applies nothing.
+
+**Forward-only.** Production never runs `migrate:rollback`. A migration that turns out wrong is fixed by a new migration. Write each migration so that the code of the previous deployment still works against the new schema (add tables, nullable columns and new allowed values first; remove or tighten them in a later deploy once no running code needs the old shape). That keeps a Railway rollback of the code safe after a migration has run. Before a migration that rewrites or deletes data, take a manual backup (see Database Backups); restoring a backup is the last resort. `down()` functions are kept for local development only.
+
+**The schema starts at `001_initial_schema.ts`.** The development-era migrations were squashed into it before the first production deploy. Add new migrations as `002_…`, `003_…` (see `docs/development/getting-started.md` §9).
 
 ## CI — GitHub Actions
 
@@ -72,7 +96,7 @@ GitHub Actions is the CI platform. No Railway-specific CI is required; Railway h
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `ci-pr.yml` | PR opened or updated targeting `main` | Runs unit, integration, API, WebSocket, and E2E tests against the app and a throwaway Postgres started in the CI job. PR is blocked from merge if any test fails. |
+| `ci-pr.yml` | PR opened or updated targeting `master` | Runs unit, integration, API, WebSocket, and E2E tests against the app and a throwaway Postgres started in the CI job. PR is blocked from merge if any test fails. |
 | `ci-perf.yml` | Scheduled | Runs k6 performance tests against the app and a throwaway Postgres started in the CI job. Results are stored as CI artifacts and pushed to Grafana Cloud. |
 | `ci-smoke.yml` | Post-deploy to prod | Runs production smoke tests against the live environment using the `smoke_test` account. |
 
@@ -86,12 +110,12 @@ Test suites, environments, tools, and pass criteria are defined in the Test Plan
 
 | Suite | Tool | Runs in | Triggered by | Pass criteria |
 | --- | --- | --- | --- | --- |
-| Unit | Jest | Dev (local) + CI | PR to `main` | All tests green |
-| API | pytest + requests | Dev (local) + CI | PR to `main` | All tests green |
-| WebSocket | socket.io-client (Node.js) | Dev (local) + CI | PR to `main` | All tests green |
-| E2E | Playwright | Dev (local) + CI | PR to `main` | All tests green |
+| Unit | Jest | Dev (local) + CI | PR to `master` | All tests green |
+| API | pytest + requests | Dev (local) + CI | PR to `master` | All tests green |
+| WebSocket | socket.io-client (Node.js) | Dev (local) + CI | PR to `master` | All tests green |
+| E2E | Playwright | Dev (local) + CI | PR to `master` | All tests green |
 | Performance | k6 | CI | Scheduled | All NFR thresholds met (per Test Plan) |
-| Smoke | Playwright | Prod | Post-deploy to `main` | All 8 smoke tests pass |
+| Smoke | Playwright | Prod | Post-deploy to `master` | All 8 smoke tests pass |
 
 **Test data.** Each test run provisions its own data and cleans up after itself, as defined in the Test Plan. No shared state between runs.
 
@@ -115,7 +139,9 @@ Railway retains a deploy history for each environment. A previous deployment can
 4. Confirm the smoke tests pass against the restored deployment.
 5. Open a post-mortem issue in the repository to track root cause and fix.
 
-**Database migrations.** If the bad deploy included a database migration, a code rollback alone may not be sufficient. Migration rollback procedure is a decision deferred to the development phase when the migration strategy (e.g. forward-only vs reversible) is established. This is noted as an open decision below.
+**Database migrations.** Migrations are forward-only and written so the previous code still works with the new schema (see Database Migrations), so redeploying an earlier deployment does not need a schema rollback. If a migration itself is wrong, ship a new migration that corrects it; if it damaged data, restore from backup (`docs/operations/backup-recovery.md`).
+
+**In-progress games.** Every deploy and every rollback restarts the server, which abandons games in progress (`docs/operations/backup-recovery.md`). Deploy when no one is playing.
 
 ## Secret Management
 
@@ -126,9 +152,8 @@ All secrets and configuration are stored as environment variables. No secret is 
 | Variable category | Examples |
 | --- | --- |
 | Database | `DATABASE_URL` |
-| Session | Session secret |
-| Real-time | Socket.io config |
-| Observability | Prometheus bearer token |
+| Session | `SESSION_SECRET` |
+| Observability | `PROMETHEUS_TOKEN` |
 | App config | `NODE_ENV`, environment name, `APP_ORIGIN`, `TRUST_PROXY_HOPS` (optional), `RATE_LIMIT_*` (optional) |
 
 **Local development.** Developers use a `.env` file at the project root. A `.env.example` file with placeholder values is committed to source control. The `.env` file itself is listed in `.gitignore`.
@@ -174,7 +199,7 @@ The first admin is created with **temporary** credentials and `requires_credenti
    npm run -s create-admin -w server -- owner "Owner Name" --sql > first-admin.sql
    ```
 
-2. Apply the SQL to the production database. It is reachable only on Railway's private network, so open a shell to it through the Railway CLI (`railway connect wizard-db`) and run `\i first-admin.sql`. Migrations must already have been applied (see OD-2).
+2. Apply the SQL to the production database. It is reachable only on Railway's private network, so open a shell to it through the Railway CLI (`railway connect wizard-db`) and run `\i first-admin.sql`. The pre-deploy command has already applied the migrations (see Database Migrations).
 3. Sign in at the production URL with the username and the temporary password. The app goes straight to the forced change screen: set a new password and recovery passphrase. The admin panel (`/admin`) is then available.
 4. Delete `first-admin.sql`, and clear the terminal scrollback that showed the temporary credentials.
 
@@ -183,6 +208,34 @@ Without `--sql`, the script inserts the user straight into `DATABASE_URL` (from 
 Further admins are promoted from the admin panel (Users → Make admin), never by SQL. Keep at least two admins once there are other trusted users: if the only admin loses both their password and recovery passphrase, no one in the app can reset them. The fix is then to repeat this procedure with a new username.
 
 **Local development.** To promote an existing local user, `UPDATE users SET role = 'admin' WHERE username = '<username>';` is enough. On an empty local database, run `npm run create-admin -w server -- <username> "<display name>"` (see `docs/development/getting-started.md`).
+
+## First Launch Checklist
+
+In order, once, for the first production deploy:
+
+1. Create the Railway project (Hobby plan) with a Postgres service named `wizard-db`. In its Backups tab, enable the daily and weekly schedules (see Database Backups).
+2. Create the `wizard-app` service from the GitHub repository and enter the service settings above.
+3. Generate a domain (service → Networking), or attach the custom domain, so the origin for `APP_ORIGIN` is known.
+4. Set the variables: `DATABASE_URL`, `SESSION_SECRET`, `PROMETHEUS_TOKEN`, `NODE_ENV=production`, `APP_ORIGIN`, `RAILPACK_NODE_VERSION=20`. Leave `TRUST_PROXY_HOPS` and `RATE_LIMIT_*` unset.
+5. Deploy. The deploy log shows the build, then `migrations applied` listing `001_initial_schema.ts`, then `server listening`.
+6. Run the checks in Verify After Deploy.
+7. Create the first admin (see First Admin Account), then invites from `/admin`.
+8. Register the `smoke_test` account with an invite (see Smoke Test Account).
+
+If the build stops with `vite: not found` or `tsc: not found`, dev dependencies were not installed for the build. Add the variable `NPM_CONFIG_PRODUCTION=false` and redeploy.
+
+## Verify After Deploy
+
+After the first deploy, and after any change to the domain or Railway networking:
+
+1. **Health.** `curl https://<domain>/health` returns `{"status":"ok"}`.
+2. **HTTPS redirect.** `curl -sI http://<domain>/` returns a redirect (from Railway's edge or the app's `308`) whose `Location` starts with `https://`. `curl -sI https://<domain>/` includes `strict-transport-security`.
+3. **Client IP (proxy trust).** Rate limits key on `req.ip`, which is only the real client IP when `TRUST_PROXY_HOPS` matches the number of proxies in front of the app.
+   - Find your public IP (`curl https://ifconfig.me`).
+   - From that machine, send failed logins for a username that does not exist until one returns `429` (the login limit is 10 per 15 minutes; this locks that IP out of logging in for 15 minutes).
+   - In the Railway logs, the `auth rate limit hit` line's `ip` must be your public IP. If it is a private address (`10.x`, `100.64.x`, `172.16–31.x`), Railway's edge added another hop: set `TRUST_PROXY_HOPS=2` and repeat.
+   - From another network (a phone on mobile data), log in normally. It must succeed: limits are per client, not shared by everyone behind the proxy.
+4. **Socket.** Sign in on a phone and a laptop, open a room, and check that both see each other join (WebSocket upgrade over `wss://`, allowed by the CSP).
 
 ## Smoke Test Account
 
@@ -218,4 +271,4 @@ Observability requirements are defined in the PRD. This section describes how th
 
 | # | Decision | Blocking | Notes |
 | --- | --- | --- | --- |
-| OD-2 | Database migration strategy | Rollback section | Whether migrations are forward-only or reversible determines whether a code rollback is sufficient after a failed deploy that included a migration. |
+| OD-2 | Database migration strategy | — | **Decided 2026-12-01:** pre-deploy command, forward-only. See Database Migrations. |
