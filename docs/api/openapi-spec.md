@@ -248,8 +248,10 @@ components:
         roundCount:
           type: integer
           description: >
-            Rounds the game was set to last: Math.floor(deck size ÷ playerCount).
-            Not recalculated when a player drops.
+            Rounds the game was set to last: the round_count locked into its
+            room's config at game start (the host's choice, at most
+            Math.floor(deck size ÷ playerCount)). Not recalculated when a
+            player drops.
         playedAt:
           type: string
           format: date-time
