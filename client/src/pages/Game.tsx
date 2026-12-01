@@ -301,6 +301,7 @@ function Board({ game }: { game: GameView }) {
           </div>
           <Actions game={game} />
           <Hand game={game} sent={sent} flash={flash} onPlay={play} handRects={handRects} />
+          <PlayHint game={game} />
         </section>
       )}
 
@@ -539,6 +540,21 @@ type HandRects = Map<string, { at: { x: number; y: number }; card: PageRect }>;
 /** "wizard--" / "suited-hearts-12": identical cards share it. */
 const cardId = (c: CardData) => `${c.type}-${c.suit ?? ''}-${c.rank ?? ''}`;
 
+/** Suits in hand order: colours alternate red, black, red, black. */
+const HAND_SUIT_ORDER: readonly Suit[] = ['hearts', 'spades', 'diamonds', 'clubs'];
+
+/** Where a card sorts in the hand: Jesters first, then suits (rank low to high), Wizards last. */
+function handSortKey(c: CardData): number {
+  if (c.type === 'jester') return 0;
+  if (c.type === 'wizard') return 1000;
+  return 100 * (HAND_SUIT_ORDER.indexOf(c.suit!) + 1) + (c.rank ?? 0);
+}
+
+/** The hand as the player sees it, sorted (the server deals in no particular order). */
+export function sortHand(hand: CardData[]): CardData[] {
+  return [...hand].sort((a, b) => handSortKey(a) - handSortKey(b));
+}
+
 /** Stable keys for a hand: the card plus which copy it is ("wizard--#1"), not its position. */
 function handKeys(hand: CardData[]): string[] {
   const seen = new Map<string, number>();
@@ -738,17 +754,8 @@ function statusLine(game: GameView, me: string, turnId: string | null): string {
 
 function Actions({ game }: { game: GameView }) {
   if (game.bidRequest) return <BidPicker key={game.bidRequest.allowedBids.join()} game={game} allowedBids={game.bidRequest.allowedBids} />;
-  if (game.playRequest) {
-    // The status line already says it's your turn, and a rejected card shows as a toast; only
-    // explain why some cards are dimmed.
-    const all = (game.hand ?? []).length;
-    if (game.playRequest.legalCards.length === all) return null;
-    return (
-      <div className="action-panel">
-        <p className="muted play-hint">You must follow the suit led, so only the highlighted cards can be played.</p>
-      </div>
-    );
-  }
+  // Playing: the hand itself is the action; PlayHint (under the cards) explains any dimmed ones.
+  if (game.playRequest) return null;
   // Choosing trump is a sheet over the board (TrumpSheet).
   if (game.trumpRequest) return null;
   return game.error ? (
@@ -756,6 +763,15 @@ function Actions({ game }: { game: GameView }) {
       {game.error}
     </p>
   ) : null;
+}
+
+/**
+ * Under the hand on your turn: the status line already says it's your turn, and a rejected card
+ * shows as a toast; this only explains why some cards are dimmed.
+ */
+function PlayHint({ game }: { game: GameView }) {
+  if (!game.playRequest || game.playRequest.legalCards.length === (game.hand ?? []).length) return null;
+  return <p className="muted play-hint">You must follow the suit led, so only the highlighted cards can be played.</p>;
 }
 
 /**
@@ -843,7 +859,7 @@ function TrumpSheet({ game }: { game: GameView }) {
           <div className="sheet-hand">
             <p className="muted">Your hand</p>
             <ul className="mini-hand">
-              {game.hand.map((c, i) => (
+              {sortHand(game.hand).map((c, i) => (
                 <li key={cardKey(c, i)}>
                   <Card card={c} size="small" />
                 </li>
@@ -894,7 +910,7 @@ function Hand({
   handRects: MutableRefObject<HandRects>;
 }) {
   const myTurn = !!game.playRequest && !sent;
-  const hand = game.hand ?? [];
+  const hand = sortHand(game.hand ?? []);
   const keys = handKeys(hand);
   const listRef = useRef<HTMLUListElement>(null);
   const live = useContext(MotionContext);
