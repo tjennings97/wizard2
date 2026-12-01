@@ -4,14 +4,15 @@ import type { AvatarConfig } from '../api/types';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { Field } from '../components/Field';
+import { PlayerStats } from '../components/PlayerStats';
 import { useAuth } from '../context/AuthContext';
 import { errorsOf, secretError, useSubmit } from '../hooks/useSubmit';
 import { type ThemePreference, themeChoiceAvailable, useThemePreference } from '../theme';
 
 /**
- * /profile: avatar, display name, password and recovery passphrase (PATCH /users/me), and the
- * light/dark theme for this device. Changing a secret signs out every other device; this one keeps
- * going on a new session.
+ * /profile: the player's stats and game history (components/PlayerStats.tsx), then avatar, display
+ * name, password and recovery passphrase (PATCH /users/me), and the light/dark theme for this
+ * device. Changing a secret signs out every other device; this one keeps going on a new session.
  */
 export function ProfilePage() {
   const { user } = useAuth();
@@ -28,6 +29,7 @@ export function ProfilePage() {
         <dt>Username</dt>
         <dd>{user.username}</dd>
       </dl>
+      <PlayerStats />
       <AvatarForm current={user.avatarConfig} />
       <DisplayNameForm current={user.displayName} />
       <PasswordForm />

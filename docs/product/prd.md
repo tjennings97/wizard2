@@ -272,6 +272,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 **How the metrics are calculated:**
 
 - A **scored round** is a `round_players` row. Rounds voided by a player drop and re-dealt are never written, so they never count.
+- Only **games that have ended** count (the player has a `game_results` row). The rounds of a game still in progress are counted once it ends.
 - A **completed game** is one where the player's outcome is win or loss. An **incomplete** game is any other.
 - **Win rate, average score and perfect games use completed games only.** Incomplete games are counted (games played, incomplete total) and listed in history, but do not affect these figures, so a server restart, a time-limit game or another player quitting never lowers anyone's win rate. A game that reaches the 3-hour limit is incomplete however many rounds it played.
 - **Round-based figures use every scored round,** including rounds from games that later ended incomplete: bid accuracy, overbid and underbid rates, average bid error, average score per round, total tricks won.

@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
+import { queryInt } from '../http/query';
 import { logger } from '../logger';
 import {
   generateInviteCode,
@@ -176,17 +177,6 @@ function inviteQuery() {
   return db('invites as i')
     .leftJoin('users as u', 'u.id', 'i.redeemed_by')
     .select('i.id', 'i.label', 'i.status', 'i.created_at', 'i.expires_at', 'i.redeemed_at', 'i.redeemed_by', 'u.username as redeemed_by_username');
-}
-
-/** A query-string integer, or undefined if absent. Adds a field error when malformed or out of range. */
-function queryInt(raw: unknown, field: string, min: number, max: number, fields: Record<string, string>): number | undefined {
-  if (raw === undefined) return undefined;
-  const n = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(n) || n < min || n > max) {
-    fields[field] = `Must be an integer from ${min} to ${max}.`;
-    return undefined;
-  }
-  return n;
 }
 
 /**

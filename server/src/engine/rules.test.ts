@@ -28,13 +28,13 @@ describe('scoreRound', () => {
     expect(scoreRound(1, 1)).toBe(30);
   });
 
-  it('overbid (won more than bid) loses 10 per extra trick', () => {
-    expect(scoreRound(2, 4)).toBe(-20);
-    expect(scoreRound(0, 3)).toBe(-30);
-  });
-
-  it('underbid (won fewer than bid) loses 10 per missing trick', () => {
+  it('overbid (bid more than won) loses 10 per trick of difference', () => {
     expect(scoreRound(3, 1)).toBe(-20);
     expect(scoreRound(5, 0)).toBe(-50);
+  });
+
+  it('underbid (bid fewer than won) loses 10 per trick of difference', () => {
+    expect(scoreRound(2, 4)).toBe(-20);
+    expect(scoreRound(0, 3)).toBe(-30);
   });
 });
