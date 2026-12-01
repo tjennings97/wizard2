@@ -52,7 +52,7 @@ Sequence (total \~550ms, first three run in parallel):
 3. **Card travels** to table center: `transform: translate(x, y)` + `scale(0.9)` over `--duration-slow` with `--ease-standard`. Start position = card's current DOM coordinates (use `getBoundingClientRect`).
 4. **Card lands** on table: brief scale pulse `scale(0.9 → 1.0)` over `--duration-fast` with `--ease-spring`.
 
-If card is yours: trigger immediately on your `play_card` send. If another player: trigger on receipt of `card_played`.
+Every card, yours included, travels on receipt of `card_played` (rule 1: nothing optimistic). Your card starts from where it lay in your hand, already lifted by the two-tap selection (step 1); another player's starts from their seat. A card whose player has left the table has nowhere to come from, so it only settles in place (fade and scale in).
 
 ---
 
@@ -75,16 +75,18 @@ Sequential — wait for each step:
 4. **Trick counter** on winner's seat increments with a brief scale pop (`scale(1 → 1.2 → 1)` over `--duration-normal`).
 5. If tricks remain: `play_request` arrives and next player's turn indicator activates.
 
+The server does not wait for this sequence: the next `play_request` (or the next round) may arrive while it runs. The client keeps its own copy of the won trick and finishes the sweep regardless; new cards are laid on top. Under reduced motion there is no sweep: the won trick stays on the table, winner highlighted, until the next card is played.
+
 ---
 
 ### `round_complete` / Scoring overlay
 
-Overlay fades in (`opacity: 0 → 1`, `--duration-normal`). Then score rows animate in sequence, 80ms stagger between rows:
+The overlay waits for the last trick's sweep to finish (rule 3), then fades in (`opacity: 0 → 1`, `--duration-normal`). Then score rows animate in sequence, 80ms stagger between rows:
 
 1. Each row slides in from left (`translateX(-16px) → 0`, `--duration-normal`, `--ease-decelerate`).
 2. **Delta values** count up from 0 to their final value over `--duration-dramatic`. Color: `--color-success` for exact bid, `--color-danger` for miss.
 3. **Cumulative scores** update after deltas finish, with a brief number flash.
-4. Hold for 3 seconds (countdown badge visible), then overlay dismisses and next round begins.
+4. Hold for 3 seconds (countdown badge visible), then overlay dismisses and next round begins. The server starts the next round straight away; the client holds those events (new hand, trump, bid requests, or `game_over`) until the overlay is dismissed, then applies them in order, so the board stays on the finished round underneath.
 
 ---
 
@@ -157,7 +159,7 @@ Applied only when it is the current player's turn and the card is in `legal_card
 
 ### Card selected state
 
-On click (first click = select, second click = play):
+One tap plays a card: there is no separate select step or confirm button. The tapped card lifts into this state while `play_card` is sent and holds it until `card_played` confirms the play (then it travels to the table) or `invalid_play_error` rejects it:
 
 ```css
 .card--selected {

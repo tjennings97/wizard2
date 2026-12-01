@@ -49,6 +49,14 @@ export type RoundStage =
   | 'abandoned'
   | 'waiting';
 
+export interface LastTrick {
+  winnerId: string;
+  cards: PlayEntry[];
+  /** Which trick of which round, so the table keeps the same card elements from play to sweep. */
+  roundNumber: number;
+  trickNumber: number;
+}
+
 export interface TrickView {
   trickNumber: number;
   /** Who leads (plays first). */
@@ -99,7 +107,7 @@ export interface GameView {
   /** The trick being played, or null outside trick play. */
   trick: TrickView | null;
   /** The trick just won, shown until the next card is played. */
-  lastTrick: { winnerId: string; cards: PlayEntry[] } | null;
+  lastTrick: LastTrick | null;
   /** Scored rounds, oldest first. */
   history: RoundResult[];
   /** The round just scored, shown briefly before the next round (dismissed by the page). */
@@ -122,6 +130,18 @@ export interface GameView {
    * animate during reconnection").
    */
   restored: boolean;
+  /**
+   * How many state_snapshots this game has had. A render that applies a new one shows a restored
+   * state even if a live event was batched with it (the server sends player_reconnected right
+   * after the snapshot).
+   */
+  snapshots: number;
+  /**
+   * Game events received while a round's end is on screen (from a live round_complete until the
+   * round summary is dismissed), applied in order once it is. The server opens the next round at
+   * once; this keeps the board on the finished round until its sweep and scores have been seen.
+   */
+  held: Action[] | null;
 }
 
 type State = GameView | null;
@@ -269,6 +289,9 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
     error: null,
     seq,
     restored: true,
+    snapshots: (same?.snapshots ?? 0) + 1,
+    // A snapshot is the current state: anything held is already in it (or in the replay after it).
+    held: null,
   };
 }
 
@@ -279,7 +302,10 @@ function replayed(state: GameView, action: Action): GameView {
     case 'card_played':
       return { ...state, lastTrick: null };
     case 'trick_complete':
-      return { ...state, lastTrick: { winnerId: action.winnerId, cards: action.cards } };
+      return {
+        ...state,
+        lastTrick: { winnerId: action.winnerId, cards: action.cards, roundNumber: state.roundNumber, trickNumber: action.trickNumber },
+      };
     case 'round_complete': {
       const result = [...state.history].reverse().find((h) => h.roundNumber === action.roundNumber);
       return result ? { ...state, roundSummary: result } : state;
@@ -293,6 +319,12 @@ function replayed(state: GameView, action: Action): GameView {
       return state;
   }
 }
+
+/**
+ * Applied at once even while a round's end is held (see GameView.held): replies to this player's
+ * own actions, and the server stopping the game.
+ */
+const APPLY_DURING_ROUND_END = new Set<Action['type']>(['error', 'game_abandoned']);
 
 /** The seat after `userId`, clockwise. */
 function nextSeat(seats: SeatView[], userId: string): string {
@@ -344,13 +376,20 @@ function reducer(state: State, action: Action): State {
       error: null,
       seq: action.seq,
       restored: false,
+      snapshots: 0,
+      held: null,
     };
   }
   if (action.type === 'state_snapshot') return snapshotState(action.view, action.seq, state);
   if (!state) return state;
   if (action.type === 'clear_error') return { ...state, error: null };
   if (action.type === 'clear_notice') return { ...state, notice: null };
-  if (action.type === 'dismiss_summary') return { ...state, roundSummary: null };
+  if (action.type === 'dismiss_summary') {
+    // The next round (or the game-over screen) now shows: apply what arrived meanwhile.
+    const held = state.held ?? [];
+    return held.reduce<State>((s, a) => reducer(s, a), { ...state, roundSummary: null, held: null });
+  }
+  if (state.held && !APPLY_DURING_ROUND_END.has(action.type)) return { ...state, held: [...state.held, action] };
   if (action.type === 'choice_sent') return state.decision ? { ...state, decision: { ...state.decision, myChoice: action.choice } } : state;
   if (INCREMENTAL.has(action.type) && action.seq <= state.seq) return replayed(state, action);
   // An older request (replayed) is stale; the one following a snapshot carries the snapshot's seq.
@@ -438,7 +477,7 @@ function reducer(state: State, action: Action): State {
       return {
         ...next,
         seats: next.seats.map((s) => (s.userId === action.winnerId ? { ...s, tricksWon: s.tricksWon + 1 } : s)),
-        lastTrick: { winnerId: action.winnerId, cards: action.cards },
+        lastTrick: { winnerId: action.winnerId, cards: action.cards, roundNumber: next.roundNumber, trickNumber: action.trickNumber },
         trick: more ? { trickNumber: action.trickNumber + 1, leaderId: action.winnerId, cards: [] } : null,
       };
     }
@@ -462,6 +501,7 @@ function reducer(state: State, action: Action): State {
         roundSummary: result,
         playRequest: null,
         trick: null,
+        held: [],
       };
     }
     case 'game_over':
@@ -479,6 +519,7 @@ function reducer(state: State, action: Action): State {
       if (action.gameId !== next.gameId) return state;
       return {
         ...next,
+        held: null,
         stage: 'abandoned',
         abandoned: action.reason,
         roundSummary: null,
@@ -586,6 +627,9 @@ interface GameValue {
   clearLobbyNotice(): void;
   clearError(): void;
 }
+
+/** Longest a round's end holds back the next round's events (sweep + summary take about 6 s). */
+const HOLD_LIMIT_MS = 15_000;
 
 /** Client keepalive (docs/api/websocket-events.md, ping). */
 const PING_INTERVAL_MS = 15_000;
@@ -796,6 +840,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const dismissSummary = useCallback(() => dispatch({ type: 'dismiss_summary' }), []);
+  // The round summary releases held events when it closes; if it is never on screen to close
+  // (another page is showing), release them anyway rather than freeze the game.
+  const holding = !!game?.held;
+  useEffect(() => {
+    if (!holding) return;
+    const t = setTimeout(dismissSummary, HOLD_LIMIT_MS);
+    return () => clearTimeout(t);
+  }, [holding, dismissSummary]);
   const value: GameValue = {
     game,
     lobbyNotice,

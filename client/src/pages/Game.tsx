@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
@@ -6,7 +6,18 @@ import { Card, CardBack, SUIT_NAMES, SUIT_SYMBOLS, cardKey, cardLabel } from '..
 import { useToast } from '../components/Toast';
 import { MotionContext, useCountUp, useEnter, usePresence } from '../hooks/motion';
 import { useAuth } from '../context/AuthContext';
-import { ABANDON_MESSAGES, currentTurnId, isLegal, sameCard, useGame, type GameView, type RoundResult, type SeatView } from '../context/GameContext';
+import {
+  ABANDON_MESSAGES,
+  currentTurnId,
+  isLegal,
+  sameCard,
+  useGame,
+  type GameView,
+  type LastTrick,
+  type RoundResult,
+  type SeatView,
+} from '../context/GameContext';
+import { canMoveCards, pageRect, settle, slide, sweep, travel, trickTimeline, type PageRect } from '../hooks/cardMotion';
 import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
@@ -36,6 +47,12 @@ export function GamePage() {
   const { id } = useParams<{ id: string }>();
   const { game } = useGame();
   const { connected } = useRealtime();
+  // Snapshots already shown: a render that brings a new one must not animate (see `snapshots`).
+  const shownSnapshots = useRef(0);
+  const freshSnapshot = !!game && game.snapshots !== shownSnapshots.current;
+  useEffect(() => {
+    shownSnapshots.current = game?.snapshots ?? 0;
+  });
 
   if (!game || game.gameId !== id) {
     return (
@@ -45,7 +62,7 @@ export function GamePage() {
       </main>
     );
   }
-  return <MotionContext.Provider value={!game.restored}>{screen(game, connected)}</MotionContext.Provider>;
+  return <MotionContext.Provider value={!game.restored && !freshSnapshot}>{screen(game, connected)}</MotionContext.Provider>;
 }
 
 function screen(game: GameView, connected: boolean) {
@@ -198,14 +215,13 @@ function Board({ game }: { game: GameView }) {
   const positions = new Map(order.map(({ seat, pos }) => [seat.userId, pos]));
   const mySeat = game.isSpectator ? null : (game.seats.find((s) => s.userId === me) ?? null);
   const bidTotal = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
-  // Two taps to play (animation-transitions.md, "Card selected state"): the first picks a card,
-  // the second (or the Play button) sends it.
-  const [selected, setSelected] = useState<CardData | null>(null);
   // The card just sent, until the server answers (a new prompt, or an error re-enabling the hand).
   const [sent, setSent] = useState<CardData | null>(null);
   // A rejected card flashes red; `n` restarts the flash if the same card is rejected again.
   const [flash, setFlash] = useState<{ card: CardData; n: number } | null>(null);
   const pending = useRef<CardData | null>(null);
+  // Where each card in the hand was last drawn: a played card travels to the table from there.
+  const handRects = useRef<HandRects>(new Map());
   // Declared before the reset below: an invalid_play_error also replaces playRequest.
   useEffect(() => {
     if (!game.error || !pending.current) return;
@@ -214,15 +230,11 @@ function Board({ game }: { game: GameView }) {
     pending.current = null;
     setFlash((f) => ({ card, n: (f?.n ?? 0) + 1 }));
   }, [game.error, toast]);
-  useEffect(() => {
-    setSent(null);
-    setSelected(null);
-  }, [game.playRequest, game.error]);
+  useEffect(() => setSent(null), [game.playRequest, game.error]);
   useEffect(() => {
     if (!game.playRequest) pending.current = null;
   }, [game.playRequest]);
   const play = (card: CardData) => {
-    setSelected(null);
     setSent(card);
     pending.current = card;
     playCard(card);
@@ -259,7 +271,7 @@ function Board({ game }: { game: GameView }) {
       <section className={order.length >= 7 ? 'round-table crowded' : 'round-table'} aria-label="Table" ref={tableRef}>
         <div className="felt" aria-hidden="true" />
         <Trump game={game} />
-        <TrickArea game={game} me={me} positions={positions} />
+        <TrickArea game={game} me={me} positions={positions} handRects={handRects} />
         <ol className="seats" aria-label="Players, clockwise">
           {order.map(({ seat, pos }) => (
             <Seat
@@ -288,8 +300,7 @@ function Board({ game }: { game: GameView }) {
             <span>{bidProgress(mySeat)}</span>
           </div>
           <Actions game={game} />
-          <Hand game={game} sent={sent} selected={selected} flash={flash} onSelect={setSelected} onPlay={play} />
-          {game.playRequest && !sent && <PlayBar selected={selected} onPlay={play} />}
+          <Hand game={game} sent={sent} flash={flash} onPlay={play} handRects={handRects} />
         </section>
       )}
 
@@ -365,7 +376,7 @@ function Seat({
   const cls = ['seat', isMe && 'you', isTurn && 'turn', !seat.connected && 'away'].filter(Boolean).join(' ');
   const cards = `${seat.handCount} card${seat.handCount === 1 ? '' : 's'}`;
   return (
-    <li className={cls} style={pos} aria-current={isTurn ? 'true' : undefined}>
+    <li className={cls} style={pos} aria-current={isTurn ? 'true' : undefined} data-seat={seat.userId}>
       <span className="seat-avatar">
         <Avatar config={seat.avatarConfig} size={AVATAR_SIZE.chip} />
         {!seat.connected && <AwayIcon />}
@@ -406,9 +417,22 @@ function BidChip({ bid, won }: { bid: number; won: number }) {
   );
 }
 
+/**
+ * Tricks won. A new win counts up when the swept trick reaches the seat (trick_complete step 4),
+ * not when the trick is decided.
+ */
 function WonCount({ won }: { won: number }) {
   const enter = useEnter();
-  return <span className={enter && won > 0 ? 'won-count pop' : 'won-count'}>{won}</span>;
+  const wait = enter && won > 0 && canMoveCards();
+  const [shown, setShown] = useState(wait ? won - 1 : won);
+  useEffect(() => {
+    if (shown === won) return;
+    const t = setTimeout(() => setShown(won), trickTimeline().arrive);
+    return () => clearTimeout(t);
+    // Keyed by `won`: one count per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <span className={enter && won > 0 && shown === won ? 'won-count pop' : 'won-count'}>{shown}</span>;
 }
 
 /** The gold ring that pulses on the seat of whoever just won the trick. */
@@ -509,41 +533,162 @@ function TrumpText({ kicker, label, red }: { kicker: string; label: string; red:
   );
 }
 
+/** Last drawn place of each card in the hand, by its hand key (see handKeys). */
+type HandRects = Map<string, { at: { x: number; y: number }; card: PageRect }>;
+
+/** "wizard--" / "suited-hearts-12": identical cards share it. */
+const cardId = (c: CardData) => `${c.type}-${c.suit ?? ''}-${c.rank ?? ''}`;
+
+/** Stable keys for a hand: the card plus which copy it is ("wizard--#1"), not its position. */
+function handKeys(hand: CardData[]): string[] {
+  const seen = new Map<string, number>();
+  return hand.map((c) => {
+    const id = cardId(c);
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    return `${id}#${n}`;
+  });
+}
+
+interface TableCard {
+  key: string;
+  entry: PlayEntry;
+  pos: TablePos;
+  seated: boolean;
+  won: boolean;
+  led: boolean;
+}
+
 /**
- * The trick being played or, until the next card, the one just won (winner highlighted). Each card
- * lies on the felt in front of the player who played it; later cards stack on top.
+ * The trick on the felt: each card lies in front of the player who played it, later cards on top.
+ * A card arrives by travelling from the player's hand (yours) or seat (anyone else's). When the
+ * trick is won it stays for a moment, the winner's seat glows, then the cards sweep into that seat
+ * and vanish (trick_complete). Under reduced motion, or right after a reconnect, the won trick
+ * simply stays until the next card, as before.
  */
-function TrickArea({ game, me, positions }: { game: GameView; me: string; positions: Map<string, TablePos> }) {
-  const live = game.trick && game.trick.cards.length > 0 ? game.trick : null;
-  const shown: PlayEntry[] | null = live ? live.cards : (game.lastTrick?.cards ?? null);
-  if (!shown) return null;
-  const winner = live ? null : game.lastTrick!.winnerId;
+function TrickArea({
+  game,
+  me,
+  positions,
+  handRects,
+}: {
+  game: GameView;
+  me: string;
+  positions: Map<string, TablePos>;
+  handRects: MutableRefObject<HandRects>;
+}) {
+  const moving = useContext(MotionContext) && canMoveCards();
+  // The won trick being swept, held here so the sweep finishes even if the next card (or the next
+  // round) arrives first. Set during render, so its cards never leave the table for a frame.
+  const [prevLast, setPrevLast] = useState(game.lastTrick);
+  const [held, setHeld] = useState<LastTrick | null>(null);
+  if (game.lastTrick !== prevLast) {
+    setPrevLast(game.lastTrick);
+    if (game.lastTrick && moving) setHeld(game.lastTrick);
+  }
+  const listRef = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    if (!held) return;
+    const t = trickTimeline();
+    const anims: Animation[] = [];
+    const start = setTimeout(() => {
+      const ol = listRef.current;
+      if (!ol) return;
+      const seat = ol.closest('.round-table')?.querySelector(`[data-seat="${CSS.escape(held.winnerId)}"] .seat-avatar`);
+      const to = seat ? pageRect(seat) : null;
+      ol.querySelectorAll<HTMLLIElement>(`li[data-trick="${trickKey(held.roundNumber, held.trickNumber)}"]`).forEach((li) => {
+        const card = li.querySelector<HTMLElement>('.playing-card');
+        if (card) anims.push(sweep(card, pageRect(li), to, 0));
+      });
+    }, t.sweep);
+    const end = setTimeout(() => setHeld((h) => (h === held ? null : h)), t.end + 50);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(end);
+      anims.forEach((x) => x.cancel());
+    };
+  }, [held]);
+
+  const current = game.trick && game.trick.cards.length > 0 ? game.trick : null;
+  // Without motion the won trick stays, highlighted, until the next card is played.
+  const resting = !moving && !current ? game.lastTrick : null;
+  const cards: TableCard[] = [];
+  const add = (list: PlayEntry[], round: number, trick: number, winnerId: string | null) =>
+    list.forEach((entry, i) => {
+      const seated = positions.get(entry.player_id);
+      cards.push({
+        key: `${trickKey(round, trick)}-${i}`,
+        entry,
+        pos: seated ?? vacatedPos(list, i, positions),
+        seated: !!seated,
+        won: entry.player_id === winnerId,
+        led: i === 0,
+      });
+    });
+  const sweeping = held && !(current && held.roundNumber === game.roundNumber && current.trickNumber === held.trickNumber) ? held : null;
+  if (sweeping) add(sweeping.cards, sweeping.roundNumber, sweeping.trickNumber, sweeping.winnerId);
+  if (current) add(current.cards, game.roundNumber, current.trickNumber, null);
+  if (resting) add(resting.cards, resting.roundNumber, resting.trickNumber, resting.winnerId);
+  if (cards.length === 0) return null;
   return (
-    <ol className="trick" aria-label={live ? `Trick ${live.trickNumber}` : 'Last trick'}>
-      {shown.map((e, i) => {
-        const seated = positions.get(e.player_id);
-        const pos = seated ?? vacatedPos(shown, i, positions);
-        const won = e.player_id === winner;
-        const cls = ['trick-card', won && 'won', !seated && 'gone'].filter(Boolean).join(' ');
-        return (
-          <li key={cardKey(e.card, i)} className={cls} style={{ ...pos, zIndex: i + 1 }}>
-            <Card card={e.card} size="small" />
-            {!seated && (
-              <span className="trick-name" aria-hidden="true">
-                {game.names[e.player_id] ?? 'Left'}
-              </span>
-            )}
-            <span className="visually-hidden">
-              {' '}
-              played by {nameOf(game, e.player_id, me)}
-              {i === 0 ? ', led' : ''}
-              {won ? ', won the trick' : ''}
-            </span>
-          </li>
-        );
-      })}
+    <ol className="trick" aria-label={current ? `Trick ${current.trickNumber}` : 'Last trick'} ref={listRef}>
+      {cards.map((c, i) => (
+        <TrickCard key={c.key} card={c} z={i + 1} game={game} me={me} handRects={handRects} />
+      ))}
     </ol>
   );
+}
+
+const trickKey = (round: number, trick: number) => `r${round}-t${trick}`;
+
+/** One card on the felt. It travels in from its player as it mounts (card_played). */
+function TrickCard({ card, z, game, me, handRects }: { card: TableCard; z: number; game: GameView; me: string; handRects: MutableRefObject<HandRects> }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const enter = useEnter();
+  useLayoutEffect(() => {
+    const li = ref.current;
+    const face = li?.querySelector<HTMLElement>('.playing-card');
+    if (!enter || !li || !face || !canMoveCards()) return;
+    const from = travelOrigin(li, card.entry, me, handRects.current);
+    if (from) travel(face, from);
+    else settle(face);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { entry } = card;
+  const cls = ['trick-card', card.won && 'won', !card.seated && 'gone'].filter(Boolean).join(' ');
+  return (
+    <li ref={ref} className={cls} style={{ ...card.pos, zIndex: z }} data-trick={card.key.replace(/-\d+$/, '')}>
+      <Card card={entry.card} size="small" />
+      {!card.seated && (
+        <span className="trick-name" aria-hidden="true">
+          {game.names[entry.player_id] ?? 'Left'}
+        </span>
+      )}
+      <span className="visually-hidden">
+        {' '}
+        played by {nameOf(game, entry.player_id, me)}
+        {card.led ? ', led' : ''}
+        {card.won ? ', won the trick' : ''}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * Where a played card comes from: your own card from where it lay in your hand (it has just been
+ * removed, so its last drawn place), anyone else's from their seat. Null if neither is on screen.
+ */
+function travelOrigin(li: HTMLElement, entry: PlayEntry, me: string, rects: HandRects): PageRect | null {
+  if (entry.player_id === me) {
+    const id = cardId(entry.card);
+    for (const [key, r] of rects) {
+      if (key.startsWith(`${id}#`) && !document.querySelector(`[data-card="${CSS.escape(key)}"]`)) return r.card;
+    }
+  }
+  const seat = li.closest('.round-table')?.querySelector(`[data-seat="${CSS.escape(entry.player_id)}"] .seat-avatar`);
+  return seat ? pageRect(seat) : null;
 }
 
 /**
@@ -614,26 +759,27 @@ function Actions({ game }: { game: GameView }) {
 }
 
 /**
- * The bid: pick a number from 0 to the trick count, then confirm. Under uneven bidding the
+ * The bid: one tap on a number from 0 to the trick count places it. Under uneven bidding the
  * forbidden number stays visible but disabled, with the reason as text (phones can't hover).
  */
 function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[] }) {
   const { placeBid } = useGame();
-  const [choice, setChoice] = useState<number | null>(null);
-  const [sending, setSending] = useState(false);
+  // The bid just sent: it stays lit and the picker waits until the server answers. An error, or a
+  // new request (e.g. re-sent after a reconnect), opens it again.
+  const [sent, setSent] = useState<number | null>(null);
   useEffect(() => {
-    if (game.error) setSending(false);
+    if (game.error) setSent(null);
   }, [game.error]);
+  useEffect(() => setSent(null), [game.bidRequest]);
   const allowed = new Set(allowedBids);
   const tricks = game.roundNumber;
   const options = Array.from({ length: tricks + 1 }, (_, i) => i);
   const blocked = options.filter((b) => !allowed.has(b));
   const soFar = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
   const placed = game.seats.filter((s) => s.bid !== null).length;
-  const submit = () => {
-    if (choice === null) return;
-    setSending(true);
-    placeBid(choice);
+  const bid = (b: number) => {
+    setSent(b);
+    placeBid(b);
   };
   return (
     <div className="action-panel bid-picker">
@@ -648,10 +794,10 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
           <button
             key={b}
             type="button"
-            className={choice === b ? 'bid-num selected' : 'bid-num'}
-            aria-pressed={choice === b}
-            onClick={() => setChoice(b)}
-            disabled={!allowed.has(b) || sending}
+            className={sent === b ? 'bid-num selected' : 'bid-num'}
+            aria-label={`Bid ${b}`}
+            onClick={() => bid(b)}
+            disabled={!allowed.has(b) || sent !== null}
             aria-describedby={allowed.has(b) ? undefined : 'bid-blocked'}
           >
             {b}
@@ -669,17 +815,6 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
           {game.error}
         </p>
       )}
-      <button type="button" className="primary bid-submit" onClick={submit} disabled={choice === null || sending}>
-        {sending ? (
-          'Bidding…'
-        ) : choice === null ? (
-          'Pick a number'
-        ) : (
-          <>
-            Bid <span className="ui-num">{choice}</span>
-          </>
-        )}
-      </button>
     </div>
   );
 }
@@ -741,31 +876,57 @@ function TrumpSheet({ game }: { game: GameView }) {
 }
 
 /**
- * The player's hand. On their turn the legal cards are buttons: the first tap picks a card (it
- * lifts), a second tap plays it. The rest are dimmed and disabled. Cards of the trump suit carry a
- * gold border.
+ * The player's hand. On their turn the legal cards are buttons: a tap plays the card (it lifts
+ * until the server confirms, then travels to the table). The rest are dimmed and disabled. Cards
+ * of the trump suit carry a gold border.
  */
 function Hand({
   game,
   sent,
-  selected,
   flash,
-  onSelect,
   onPlay,
+  handRects,
 }: {
   game: GameView;
   sent: CardData | null;
-  selected: CardData | null;
   flash: { card: CardData; n: number } | null;
-  onSelect: (card: CardData) => void;
   onPlay: (card: CardData) => void;
+  handRects: MutableRefObject<HandRects>;
 }) {
   const myTurn = !!game.playRequest && !sent;
+  const hand = game.hand ?? [];
+  const keys = handKeys(hand);
+  const listRef = useRef<HTMLUListElement>(null);
+  const live = useContext(MotionContext);
+  // After each render: note where every card is (a played card travels from there) and, when
+  // cards have shifted because one left, slide them from their old places (FLIP).
+  useLayoutEffect(() => {
+    const ul = listRef.current;
+    const rects = handRects.current;
+    if (!ul) return;
+    const moving = live && canMoveCards();
+    const present = new Set<string>();
+    ul.querySelectorAll<HTMLLIElement>(':scope > li[data-card]').forEach((li) => {
+      const key = li.dataset.card!;
+      present.add(key);
+      // Layout offsets, which a running slide (a transform) doesn't change.
+      const now = { x: li.offsetLeft, y: li.offsetTop };
+      const before = rects.get(key);
+      if (moving && before && (before.at.x !== now.x || before.at.y !== now.y)) {
+        li.getAnimations().forEach((x) => x.cancel());
+        slide(li, before.at, now);
+      }
+      const btn = li.firstElementChild;
+      rects.set(key, { at: now, card: pageRect(btn ?? li) });
+    });
+    // The trick card that just left has already read its place (the table renders first).
+    for (const key of [...rects.keys()]) if (!present.has(key)) rects.delete(key);
+  });
   return (
-    <ul className="hand">
-      {(game.hand ?? []).map((c, i) => {
+    <ul className="hand" ref={listRef}>
+      {hand.map((c, i) => {
         const legal = myTurn && isLegal(game, c);
-        const picked = legal && !!selected && sameCard(selected, c);
+        const picked = !!sent && sameCard(sent, c);
         const trump = !!game.trumpSuit && c.suit === game.trumpSuit;
         const flashing = !!flash && sameCard(flash.card, c);
         const cls = [
@@ -780,13 +941,13 @@ function Hand({
           .join(' ');
         const name = cardLabel(c) + (trump ? ', trump' : '');
         return (
-          <li key={cardKey(c, i)}>
+          <li key={keys[i]} data-card={keys[i]}>
             <button
               type="button"
               className={cls}
               disabled={!legal}
-              aria-label={!legal ? name : picked ? `Play ${name}` : `Choose ${name}`}
-              onClick={() => (picked ? onPlay(c) : onSelect(c))}
+              aria-label={legal ? `Play ${name}` : name}
+              onClick={() => onPlay(c)}
             >
               <Card card={c} />
             </button>
@@ -794,17 +955,6 @@ function Hand({
         );
       })}
     </ul>
-  );
-}
-
-/** Under the hand on your turn: confirms the picked card (the second tap, as a button). */
-function PlayBar({ selected, onPlay }: { selected: CardData | null; onPlay: (card: CardData) => void }) {
-  return (
-    <div className="play-bar">
-      <button type="button" className="primary" disabled={!selected} onClick={() => selected && onPlay(selected)}>
-        {selected ? `Play ${cardLabel(selected)}` : 'Tap a card to choose it'}
-      </button>
-    </div>
   );
 }
 
@@ -926,8 +1076,21 @@ function useSecondsLeft(iso: string | null, fallbackMs: number): number {
  * one after another, each score change counts up, then the new total flashes in.
  */
 function RoundSummary({ game, result }: { game: GameView; result: RoundResult }) {
-  const { dismissSummary } = useGame();
   const enter = useEnter();
+  // Resolution first (animation-transitions.md, rule 3): the last trick's sweep finishes before
+  // the scores cover the table.
+  const [ready, setReady] = useState(() => !enter || !canMoveCards());
+  useEffect(() => {
+    if (ready) return;
+    const t = setTimeout(() => setReady(true), trickTimeline().end);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return ready ? <RoundSummaryDialog game={game} result={result} enter={enter} /> : null;
+}
+
+function RoundSummaryDialog({ game, result, enter }: { game: GameView; result: RoundResult; enter: boolean }) {
+  const { dismissSummary } = useGame();
   const left = useSecondsLeft(null, ROUND_SUMMARY_MS);
   useEffect(() => {
     const t = setTimeout(dismissSummary, ROUND_SUMMARY_MS);

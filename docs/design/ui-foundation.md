@@ -130,7 +130,7 @@ Define these once, reuse everywhere. Build them as your first components before 
 
 Buttons are plaques: cut corners (`clip-path`), labels in Cinzel 700, letter-spaced. The frame is drawn with inset shadows, since `clip-path` would cut a border's corners and any outline; focus shows as a 3px inset ring in the label colour.
 
-- **Primary** — gold leaf (the `--gilt` gradient), dark text (`--text-on-gilt`), a dark gilt edge and a faint bevel. On hover a band of light (the glint) sweeps across once. Use for: Start Game, Submit Bid, Play Card confirm.
+- **Primary** — gold leaf (the `--gilt` gradient), dark text (`--text-on-gilt`), a dark gilt edge and a faint bevel. On hover a band of light (the glint) sweeps across once. Use for: Start Game, Continue.
 - **Secondary** (the default) — a raised plaque (`--bg-elevated`) with a gold double rule (`--gold-rule`), gold text. Use for: Leave Room, Cancel.
 - **Ghost** — no plaque, muted text (`--text-secondary`). Use for: View Scoreboard, toggle spectator.
 - **Danger** — crimson gradient with a gold rule, white text, like a wax seal. Use for: Quit Game, Admin revoke.
@@ -147,7 +147,7 @@ The most important component in the app.
 - Back: royal blue with a gold lozenge pattern and a gilt double edge, all CSS (no image dependency).
 - Playable: full opacity, lift on hover (`transform: translateY(-8px)`).
 - Unplayable: `opacity: 0.35`, no hover, `cursor: not-allowed`.
-- Selected: `border: 2px solid var(--accent-gold)`, lifted.
+- Selected (just tapped, waiting for the server): `border: 2px solid var(--accent-gold)`, lifted. One tap plays a card; there is no confirm step.
 - Wizard card: gilt ring with a gold glow, azure ink, label WIZARD in Cinzel, a star (✦) in the top-right corner.
 - Jester card: crimson ring and ink, label JESTER in Cinzel, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
 
@@ -196,7 +196,7 @@ Key design decisions for each of your 10 flows, based on what matters most per s
 
 **Trump Determination (Flow 4)** This is a quick transition moment, not a full screen. Show a modal or overlay: the flipped card large in the center, trump suit indicator updating. The dealer's suit-selection prompt is a simple 4-button grid (♠ ♥ ♦ ♣). Others see a spinner + "Waiting for dealer to choose trump." Resolve in under 2 seconds visually.
 
-**Bidding Phase (Flow 5)** The game board stays visible behind a bidding panel. Show each player's seat and a "?" chip until their bid is locked. The active bidder sees a number picker (0 to N), large and touch-friendly. Uneven rule (round 2 onward): grey out the forbidden number with a tooltip explaining why. Scoreboard strip visible at top showing round number and bids so far.
+**Bidding Phase (Flow 5)** The game board stays visible behind a bidding panel. Show each player's seat and a "?" chip until their bid is locked. The active bidder sees a number picker (0 to N), large and touch-friendly; one tap on a number places the bid (no confirm button), and the picker waits, that number lit, until the server answers. Uneven rule (round 2 onward): grey out the forbidden number, with the reason as visible text under the picker (not a tooltip: phones can't hover). Scoreboard strip visible at top showing round number and bids so far.
 
 **Trick Phase (Flow 6)** This is the core loop — invest design time here. Layout: player hand at the bottom, trick play area (table center), other players' seats around the edges showing card-back stacks (count visible). The active player's turn is announced with a candle-glow pulse on their seat + a gold-leaf "Your turn" pill that glows the same way. Played cards animate to the center table. Invalid play: card snaps back with a brief red flash + toast.
 

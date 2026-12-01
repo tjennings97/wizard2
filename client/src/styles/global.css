@@ -1467,7 +1467,6 @@ button.avatar-tile:disabled {
   left: calc(50% + (50% - var(--rim)) * var(--x) * var(--trick-rx));
   top: calc(50% + (50% - var(--rim)) * var(--y) * var(--trick-ry));
   transform: translate(-50%, -50%);
-  animation: card-land var(--duration-slow) var(--ease-spring);
 }
 .trick-card .playing-card {
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.35);
@@ -1495,12 +1494,6 @@ button.avatar-tile:disabled {
   box-shadow:
     0 0 0 3px var(--accent-gold),
     0 3px 8px rgb(0 0 0 / 0.35);
-}
-@keyframes card-land {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.85);
-  }
 }
 
 /* The key to the seat markers, under the table. */
@@ -2042,11 +2035,11 @@ button.avatar-tile:disabled {
  * off an `.in` / `.pop` class that the page only sets for live events, never for a restored state
  * (reconnect), so nothing replays. */
 
-/* Your hand: a picked card lifts with a gold edge (the first of two taps). */
+/* Your hand: the card you tapped lifts with a gold edge until the server confirms it. */
 .card-btn.selected {
   transform: translateY(-8px);
 }
-.card-btn.legal.selected .playing-card {
+.card-btn.selected .playing-card {
   border: 2px solid var(--accent-gold);
   box-shadow:
     0 0 0 3px var(--accent-gold-glow),
@@ -2074,15 +2067,8 @@ button.avatar-tile:disabled {
     box-shadow: 0 0 0 3px var(--color-danger);
   }
 }
-.play-bar {
-  display: flex;
-  justify-content: center;
-}
-.play-bar button {
-  min-width: 220px;
-}
 
-/* The bid: a large number picker, then a confirm button. */
+/* The bid: a large number picker; one tap places the bid. */
 .bid-context {
   margin: 0 0 12px;
 }
@@ -2108,17 +2094,15 @@ button.bid-num.selected:hover:not(:disabled) {
   color: var(--text-on-gilt);
   animation: bid-pick var(--duration-fast) var(--ease-spring);
 }
+/* The bid you tapped stays lit while it is sent (the rest dim, disabled). */
+button.bid-num.selected:disabled {
+  opacity: 1;
+  cursor: default;
+}
 @keyframes bid-pick {
   from {
     transform: scale(0.9);
   }
-}
-.ui-num {
-  font-family: var(--font-ui);
-}
-.bid-submit {
-  width: 100%;
-  margin-top: 12px;
 }
 
 /* The dealer's trump choice: a sheet that slides up from the bottom over the board. */
@@ -2284,6 +2268,8 @@ button.bid-num.selected:hover:not(:disabled) {
   border-radius: 50%;
   pointer-events: none;
   animation: win-ring calc(var(--duration-fast) + 600ms + var(--duration-normal)) var(--ease-standard) both;
+  /* After the last card lands and a 400ms read (trickTimeline in hooks/cardMotion.ts). */
+  animation-delay: calc(var(--duration-slow) + var(--duration-fast) + 400ms);
 }
 @keyframes win-ring {
   0% {
