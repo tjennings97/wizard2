@@ -1577,8 +1577,10 @@ button.avatar-tile:disabled {
 .action-panel .error {
   margin: 8px 0 0;
 }
-.action-panel .play-hint:first-child {
-  margin-top: 0;
+/* Under the hand: why some cards are dimmed. */
+.me > .play-hint {
+  margin: 0;
+  text-align: center;
 }
 .choice-grid {
   display: grid;
