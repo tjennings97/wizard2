@@ -147,7 +147,7 @@ Upon server startup, the application must query for any games with `status = 'in
 5. Partial per-round stats up to the last committed checkpoint are retained in `rounds` and `round_players` and are not modified.
 6. Log each closed game at INFO level with the `gameId` and `drop_reason`, then `startup cleanup done` with the count.
 
-All of this runs in one transaction (`abandonInProgressGames` in `server/src/games/queries.ts`, called from `server/src/index.ts`). It needs migration `006_add_drop_reasons` (which allows `server_restart`); if it fails, the error is logged as `startup cleanup of games in progress failed` and the server starts anyway, leaving those games `in_progress` until the next successful run. Rooms that were COMPLETING (a game-over countdown) are closed by the room timer restore that follows.
+All of this runs in one transaction (`abandonInProgressGames` in `server/src/games/queries.ts`, called from `server/src/index.ts`). It needs the `server_restart` value in the `drop_reason` check constraints (migration `001_initial_schema`); if it fails, the error is logged as `startup cleanup of games in progress failed` and the server starts anyway, leaving those games `in_progress` until the next successful run. Rooms that were COMPLETING (a game-over countdown) are closed by the room timer restore that follows.
 
 This cleanup runs before the application begins accepting traffic. It is idempotent: if the server restarts twice in quick succession, the second run finds no `in_progress` games and does nothing.
 

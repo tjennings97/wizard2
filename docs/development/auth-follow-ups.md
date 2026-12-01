@@ -58,7 +58,7 @@ Work left over from the authentication PR (session middleware, `POST /auth/regis
 - **Warning:** broadcast `game_time_warning` `{ game_id, ends_at, minutes_remaining: 15 }` once.
 - **Limit:** from any non-terminal phase, abandon the game. Do not score the round in progress. Set `games.status = 'incomplete'`, `drop_reason = 'time_limit'`, `ended_at`; write `game_results` rows with `outcome = 'incomplete'`, `drop_reason = 'time_limit'`; write the `games.state` checkpoint; broadcast `game_abandoned` `{ reason: "time_limit", game_id }`; the room moves to COMPLETING.
 - Clear both timers when the game ends any other way (completion, mutual end, server shutdown).
-- The `time_limit` value is already allowed by migration `006_add_drop_reasons.ts`.
+- The `time_limit` value is already allowed by the `drop_reason` check constraints (migration `001_initial_schema.ts`; originally `006_add_drop_reasons.ts`).
 
 **Done when:** tests use fake timers to cover the warning, abandonment from each phase, and timers being cleared on normal completion.
 
@@ -150,7 +150,7 @@ Work left over from the authentication PR (session middleware, `POST /auth/regis
 
 ## 7. Deployment and operations
 
-- **Decision needed: migration strategy (OD-2 in `docs/operations/deployment-infrastructure.md`).** Nothing runs migrations on deploy. Migration `006_add_drop_reasons.ts` has to reach production before game code writes `server_restart` or `time_limit`. Decide whether migrations run automatically (for example, as a Railway pre-deploy command running `npm run migrate:latest -w server`) or by hand, and whether they are forward-only.
+- **Decision needed: migration strategy (OD-2 in `docs/operations/deployment-infrastructure.md`).** Nothing runs migrations on deploy. The schema has to reach production before the server starts (the startup cleanup writes `server_restart`). The development-era migrations were squashed into `001_initial_schema.ts` before the first production deploy. Decide whether migrations run automatically (for example, as a Railway pre-deploy command running `npm run migrate:latest -w server`) or by hand, and whether they are forward-only.
 - **Startup cleanup: done.** `server/src/index.ts` runs `abandonInProgressGames()` (`server/src/games/queries.ts`) before listening: `in_progress` games become `incomplete` with `drop_reason = 'server_restart'` and their rooms close (`docs/operations/backup-recovery.md`). It needs migration 006 in production (before 006 the write violates the check constraint and is logged as a failed cleanup), and the game code now also needs migration 008 (new `game_events` types), so the migration decision above still gates deploying it.
 - **Node 20 on Railway.** The repo now requires Node 20 or newer (`engines` in `package.json`, `.nvmrc`), because React Router 7 needs it. Confirm the Railway build uses Node 20 or newer (it reads `engines.node`); if it picks another version, pin it in Railway's build settings. Do this before or with the first deploy of this change.
 - **Verify proxy trust on Railway.** After deploy, confirm that `req.ip` is the real client IP (log it once on a request) and that rate limiting is per client rather than shared. If Railway adds more than one hop, raise `TRUST_PROXY_HOPS`.

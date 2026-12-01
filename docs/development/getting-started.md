@@ -94,8 +94,7 @@ On success, the output lists every migration it applied:
 INFO: migrations applied
     batch: 1
     files: [
-      "001_create_users_sessions_invites.ts",
-      ...
+      "001_initial_schema.ts"
     ]
 ```
 
@@ -110,6 +109,8 @@ psql "postgres://postgres:postgres@localhost:5432/postgres" \
 ```
 
 The rename fails if anything is connected to `wizard`, so stop the dev server and close any database clients first.
+
+**If `migrate:latest` fails with `The migration directory is corrupt, the following files are missing`,** the database was migrated before the development-era migrations `001`–`011` were squashed into `001_initial_schema.ts` (before the first production deploy). Knex no longer finds the files it recorded. Rename or drop the database and create a fresh one as above, then re-run the command. The test databases `wizard_jest` and `wizard_test` hold only test data: drop them (`DROP DATABASE wizard_jest`, `DROP DATABASE wizard_test`), then recreate `wizard_test` (the Jest tests recreate `wizard_jest` themselves).
 
 ---
 
@@ -267,7 +268,7 @@ The architecture has four layers, and each layer may only call the layers below 
 
 ## 9. Adding a migration
 
-Create a file in `server/migrations/` named with the next three-digit number, e.g. `006_add_user_last_seen.ts`. Knex runs migrations in filename order, so don't use `knex migrate:make` — it generates timestamp prefixes that would sort after every numbered file. Never rename a migration once it has been applied; Knex tracks applied migrations by filename.
+Create a file in `server/migrations/` named with the next three-digit number, e.g. `002_add_user_last_seen.ts`. Knex runs migrations in filename order, so don't use `knex migrate:make` — it generates timestamp prefixes that would sort after every numbered file. Never rename a migration once it has been applied; Knex tracks applied migrations by filename.
 
 ```ts
 import type { Knex } from 'knex';
