@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
+import { MAX_PAGE, queryInt } from '../http/query';
 import { logger } from '../logger';
 import {
   generateInviteCode,
@@ -178,17 +179,6 @@ function inviteQuery() {
     .select('i.id', 'i.label', 'i.status', 'i.created_at', 'i.expires_at', 'i.redeemed_at', 'i.redeemed_by', 'u.username as redeemed_by_username');
 }
 
-/** A query-string integer, or undefined if absent. Adds a field error when malformed or out of range. */
-function queryInt(raw: unknown, field: string, min: number, max: number, fields: Record<string, string>): number | undefined {
-  if (raw === undefined) return undefined;
-  const n = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(n) || n < min || n > max) {
-    fields[field] = `Must be an integer from ${min} to ${max}.`;
-    return undefined;
-  }
-  return n;
-}
-
 /**
  * One page of a list and its total, read in a single repeatable-read transaction so the total
  * always matches the rows (a row inserted between two separate queries would skew paging).
@@ -299,7 +289,7 @@ export function createAdminRouter(): Router {
       if (role !== undefined && !(ROLES as readonly unknown[]).includes(role)) {
         fields.role = `Must be one of: ${ROLES.join(', ')}.`;
       }
-      const page = queryInt(req.query.page, 'page', 1, Number.MAX_SAFE_INTEGER, fields) ?? 1;
+      const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
       const limit = queryInt(req.query.limit, 'limit', 1, USERS_PAGE_MAX, fields) ?? USERS_PAGE_DEFAULT;
       if (Object.keys(fields).length > 0) throw validationError(fields);
 
@@ -336,7 +326,7 @@ export function createAdminRouter(): Router {
       if (status !== undefined && !(BUG_STATUSES as readonly unknown[]).includes(status)) {
         fields.status = `Must be one of: ${BUG_STATUSES.join(', ')}.`;
       }
-      const page = queryInt(req.query.page, 'page', 1, Number.MAX_SAFE_INTEGER, fields) ?? 1;
+      const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
       const limit = queryInt(req.query.limit, 'limit', 1, BUG_REPORTS_PAGE_MAX, fields) ?? BUG_REPORTS_PAGE_DEFAULT;
       if (Object.keys(fields).length > 0) throw validationError(fields);
 

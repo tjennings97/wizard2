@@ -190,7 +190,17 @@ components:
           type: string
           enum: [player_quit, player_timeout, mutual_end, server_restart, time_limit]
           nullable: true
-          description: Why the game ended early for this player. Null unless outcome is incomplete.
+          description: >
+            Why the game ended early for this player. Null unless outcome is
+            incomplete. player_quit / player_timeout is the leaver's reason: when
+            a drop leaves one player, that player's row carries it too, so read it
+            with leftEarly.
+        leftEarly:
+          type: boolean
+          description: >
+            True when this player quit or timed out before the game ended (their
+            dropReason is then their own). False for a player who was still
+            seated when it ended, including when the others leaving ended it.
         finalScore:
           type: integer
         placement:
@@ -260,8 +270,9 @@ components:
     PlayerMetrics:
       type: object
       description: >
-        Totals for the authenticated user. A scored round is a round_players
-        row (voided, re-dealt rounds are never written). A completed game is
+        Totals for the authenticated user, over games that have ended (the
+        user has a game_results row). A scored round is a round_players row
+        (voided, re-dealt rounds are never written). A completed game is
         one with outcome win or loss. Win rate, average score and perfect games
         use completed games only; round-based figures use every scored round,
         including rounds from games that ended incomplete. Co-winners each
@@ -342,6 +353,13 @@ components:
             Win rate over completed games, by the player count when the game
             started. Keys are player counts ("3" through "10"); a key is present
             only when that count has at least one completed game.
+        completedGamesByPlayerCount:
+          type: object
+          additionalProperties:
+            type: integer
+          description: >
+            Completed games per starting player count, the base of each
+            winRateByPlayerCount entry. Same keys as winRateByPlayerCount.
 
     Invite:
       type: object
@@ -712,6 +730,8 @@ paths:
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:
@@ -1577,6 +1597,8 @@ Responses that carry a one-time secret (`POST /admin/invites`, `POST /admin/user
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:
@@ -1644,6 +1666,8 @@ Responses that carry a one-time secret (`POST /admin/invites`, `POST /admin/user
           schema:
             type: integer
             default: 1
+            minimum: 1
+            maximum: 1000000
         - name: limit
           in: query
           schema:

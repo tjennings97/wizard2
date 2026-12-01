@@ -4,13 +4,16 @@ import { asyncHandler } from '../http/asyncHandler';
 import { ApiError } from '../http/errors';
 import { logger } from '../logger';
 import { hashSecret, verifySecret } from '../auth/credentials';
-import { authenticate } from '../auth/middleware';
+import { authenticate, requireAuth } from '../auth/middleware';
 import { currentPasswordLimiter } from '../auth/rateLimits';
 import { userEvents } from '../auth/userEvents';
 import { rotateSession, setSessionCookie } from '../auth/sessions';
 import { useIssuedTraceId } from '../http/trace';
 import { toPublicUser, type UserRow } from '../auth/users';
 import { BodyValidator } from '../auth/validation';
+import { MAX_PAGE, queryInt } from '../http/query';
+import { GAME_OUTCOMES, type GameOutcome } from '../shared/stats';
+import { getHistory, getPlayerMetrics } from '../stats/queries';
 
 export const usersRouter = jsonRouter();
 
@@ -147,5 +150,37 @@ usersRouter.patch(
     if (avatarConfig !== undefined) userEvents.emit('avatarChanged', userId, user.avatar_config);
     if (displayName !== undefined) userEvents.emit('displayNameChanged', userId, user.display_name);
     res.status(200).json(toPublicUser(user));
+  }),
+);
+
+const HISTORY_PAGE_DEFAULT = 20;
+const HISTORY_PAGE_MAX = 100;
+
+// GET /users/me/metrics: totals across the user's finished games (PlayerMetrics in
+// docs/api/openapi-spec.md). Only ever the caller's own stats; there is no route for anyone else's.
+usersRouter.get(
+  '/me/metrics',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.status(200).json(await getPlayerMetrics(req.user!.id));
+  }),
+);
+
+// GET /users/me/history?page=&limit=&outcome= : the user's games, newest first (GameResultEntry).
+usersRouter.get(
+  '/me/history',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const fields: Record<string, string> = {};
+    const page = queryInt(req.query.page, 'page', 1, MAX_PAGE, fields) ?? 1;
+    const limit = queryInt(req.query.limit, 'limit', 1, HISTORY_PAGE_MAX, fields) ?? HISTORY_PAGE_DEFAULT;
+    const outcome = req.query.outcome;
+    if (outcome !== undefined && !(GAME_OUTCOMES as readonly unknown[]).includes(outcome)) {
+      fields.outcome = `Must be one of: ${GAME_OUTCOMES.join(', ')}.`;
+    }
+    if (Object.keys(fields).length > 0) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `Invalid request: ${Object.keys(fields).join(', ')}.`, { fields });
+    }
+    res.status(200).json(await getHistory(req.user!.id, { page, limit, outcome: outcome as GameOutcome | undefined }));
   }),
 );

@@ -1,6 +1,7 @@
 import { db } from '../db/knex';
 import { Card, Deck, type DeckFactory } from '../engine';
 import { abandonInProgressGames } from './queries';
+import { getHistory } from '../stats/queries';
 import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 /**
@@ -471,6 +472,44 @@ describe('after a server restart', () => {
     expect((await back.waitFor('game_abandoned')).payload).toEqual({ reason: 'server_restart', game_id: t.gameId });
     // And can play again.
     await api().post('/api/v1/rooms').set('Cookie', t.players[2].cookie).send({}).expect(201);
+  });
+
+  it('startup cleanup also records the players who left before the restart, so their history keeps the game', async () => {
+    const t = await startTable(server, { players: 4 });
+    await leave(t, 3);
+    // The round is voided and re-dealt for three.
+    const left = await t.pc[0].waitFor('user_left');
+    await t.pc[0].waitFor('round_started', () => true, { from: left.index });
+    server.games.stop();
+
+    expect(await abandonInProgressGames()).toEqual([{ gameId: t.gameId, roomId: t.roomId, players: 3 }]);
+    const results = await db('game_results').where({ game_id: t.gameId });
+    expect(results.map((r) => [r.user_id, r.outcome, r.drop_reason, r.final_score, r.rounds_played]).sort()).toEqual(
+      [
+        ...t.players.slice(0, 3).map((p) => [p.id, 'incomplete', 'server_restart', 0, 0]),
+        [t.players[3].id, 'incomplete', 'player_quit', 0, 0],
+      ].sort(),
+    );
+
+    // History counts all four starters and says who left.
+    const seated = (await getHistory(t.players[0].id, { page: 1, limit: 20 })).data[0];
+    const quitter = (await getHistory(t.players[3].id, { page: 1, limit: 20 })).data[0];
+    expect(seated).toMatchObject({ gameId: t.gameId, playerCount: 4, dropReason: 'server_restart', leftEarly: false });
+    expect(seated.opponents).toHaveLength(3);
+    expect(quitter).toMatchObject({ gameId: t.gameId, playerCount: 4, dropReason: 'player_quit', leftEarly: true });
+  });
+
+  it('when the last drop ends the game, only the leavers are told they left', async () => {
+    const t = await startTable(server);
+    await leave(t, 2);
+    await t.pc[0].waitFor('continue_or_end_request');
+    await leave(t, 1);
+    await t.pc[0].waitFor('game_over');
+
+    const stayed = (await getHistory(t.players[0].id, { page: 1, limit: 20 })).data[0];
+    const left = await Promise.all([1, 2].map(async (i) => (await getHistory(t.players[i].id, { page: 1, limit: 20 })).data[0]));
+    expect(stayed).toMatchObject({ dropReason: 'player_quit', leftEarly: false, playerCount: 3 });
+    for (const e of left) expect(e).toMatchObject({ dropReason: 'player_quit', leftEarly: true });
   });
 
   it('a game action from a socket with no game, and nothing abandoned, gets the action’s INVALID_PHASE error', async () => {

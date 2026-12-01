@@ -142,7 +142,7 @@ Upon server startup, the application must query for any games with `status = 'in
 
 1. Query `games` where `status = 'in_progress'`.
 2. For each such game, set `status = 'incomplete'`, `drop_reason = 'server_restart'`, `player_count_at_drop` (the players still seated) and `ended_at = now()`.
-3. For each player still seated in that game, insert a row into `game_results` with `outcome = 'incomplete'`, `drop_reason = 'server_restart'`, their score at the last checkpoint (`games.state`, else 0) and the number of rounds scored.
+3. For each player still seated in that game, insert a row into `game_results` with `outcome = 'incomplete'`, `drop_reason = 'server_restart'`, their score at the last checkpoint (`games.state`, else 0) and the number of rounds scored. For each player who started the game (its `game_started` event) but had already quit or timed out, insert the row a normal game end would have written: `outcome = 'incomplete'`, `drop_reason` `player_timeout` if their `user_left` event says `timeout`, else `player_quit`, their score when they left (the checkpoint's `droppedPlayers`, else the sum of their scored rounds) and the number of rounds scored with them.
 4. Close the game's room: `rooms.state = 'closed'`, `closed_at = now()`, and `left_at = now()` for every member still in it.
 5. Partial per-round stats up to the last committed checkpoint are retained in `rounds` and `round_players` and are not modified.
 6. Log each closed game at INFO level with the `gameId` and `drop_reason`, then `startup cleanup done` with the count.

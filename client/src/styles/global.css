@@ -2532,3 +2532,223 @@ main > section.panel > h2:first-child {
 .host-panel.waiting .toggle button:disabled {
   opacity: 1;
 }
+
+/* --- Profile stats and history (components/PlayerStats.tsx, components/InfoTip.tsx) ----------
+ * The profile is a narrow page (400px max), so tiles stay two across and history rows stay one
+ * column at every width. */
+.stat-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3);
+  min-width: 0;
+}
+.stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+.stat-label {
+  font-size: var(--text-badge);
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.stat-value {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.stat-sub {
+  font-size: var(--text-badge);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.stat-table-title {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.stat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-label);
+}
+.stat-table th,
+.stat-table td {
+  text-align: left;
+  padding: 6px var(--space-2) 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.stat-table thead th {
+  font-size: var(--text-badge);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* The ⓘ button: a 44×44 tap target (the global button minimum) around a small ringed "i".
+ * Not a plaque: no fill, frame or notch. */
+button.info-tip {
+  flex-shrink: 0;
+  padding: 0;
+  margin: -10px -8px -10px 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  color: var(--text-secondary);
+}
+button.info-tip > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-style: italic;
+  line-height: 1;
+}
+button.info-tip[aria-expanded='true'],
+button.info-tip:focus-visible {
+  color: var(--accent-gold);
+  box-shadow: none;
+}
+button.info-tip:focus-visible > span {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+.info-pop {
+  position: fixed;
+  z-index: 25;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--gold-rule);
+  border-radius: var(--radius-button);
+  box-shadow: var(--shadow-lifted);
+  padding: var(--space-3);
+  font-size: var(--text-label);
+  line-height: 1.45;
+  animation: toast-in var(--duration-fast) var(--ease-decelerate);
+}
+.info-pop p {
+  margin: 0;
+}
+.info-pop p + p {
+  margin-top: var(--space-2);
+}
+
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.history-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.history-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.history-score {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: var(--text-heading);
+  font-variant-numeric: tabular-nums;
+}
+.history-meta,
+.history-bids {
+  margin: 0;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.history-opponents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.badge.win {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+.badge.perfect {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+/* Collapsible panels (components/CollapsiblePanel.tsx): the whole heading is the toggle, a 44px+
+ * target with a chevron at the right. Not a plaque: it reads as the panel's heading. */
+.panel.collapsible > h2 {
+  margin: 0;
+}
+.panel.collapsible > h2 + .panel-body {
+  margin-top: var(--space-3);
+}
+button.panel-toggle {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 36px 0 0;
+  margin: -6px 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+button.panel-toggle::first-letter {
+  font-family: var(--font-display);
+  font-size: 1.45em;
+  line-height: 0.8;
+  color: var(--drop-cap);
+}
+button.panel-toggle:active:not(:disabled) {
+  transform: none;
+  filter: none;
+}
+button.panel-toggle:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+.panel-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--accent-gold);
+  border-bottom: 2px solid var(--accent-gold);
+  transform: translateY(-70%) rotate(45deg);
+  transition: transform var(--duration-normal) var(--ease-standard);
+}
+.panel-toggle[aria-expanded='false'] .panel-chevron {
+  transform: translateY(-50%) rotate(-45deg);
+}
