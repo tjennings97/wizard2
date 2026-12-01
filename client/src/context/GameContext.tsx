@@ -116,6 +116,12 @@ export interface GameView {
   error: string | null;
   /** Envelope seq of the last game event applied. */
   seq: number;
+  /**
+   * True from a state_snapshot (reconnect or page load) until the next live broadcast. What is on
+   * screen then is shown as it is, without event animations (animation-transitions.md: "Never
+   * animate during reconnection").
+   */
+  restored: boolean;
 }
 
 type State = GameView | null;
@@ -173,7 +179,7 @@ const INCREMENTAL = new Set<Action['type']>([
   'user_left',
 ]);
 
-const sameCard = (a: Card, b: Card) => a.type === b.type && a.suit === b.suit && a.rank === b.rank;
+export const sameCard = (a: Card, b: Card) => a.type === b.type && a.suit === b.suit && a.rank === b.rank;
 
 function historyFromView(view: GameStateView): RoundResult[] {
   const totals = new Map<string, number>();
@@ -262,6 +268,7 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
     notice: same?.notice ?? null,
     error: null,
     seq,
+    restored: true,
   };
 }
 
@@ -336,6 +343,7 @@ function reducer(state: State, action: Action): State {
       notice: null,
       error: null,
       seq: action.seq,
+      restored: false,
     };
   }
   if (action.type === 'state_snapshot') return snapshotState(action.view, action.seq, state);
@@ -348,7 +356,7 @@ function reducer(state: State, action: Action): State {
   // An older request (replayed) is stale; the one following a snapshot carries the snapshot's seq.
   if (action.type === 'continue_or_end_request' && action.seq < state.seq) return state;
 
-  const next = { ...state, seq: Math.max(state.seq, action.seq) };
+  const next = { ...state, seq: Math.max(state.seq, action.seq), restored: state.restored && !INCREMENTAL.has(action.type) };
   switch (action.type) {
     case 'round_started':
       return {

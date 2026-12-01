@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
-import { Card, SUIT_NAMES, SUIT_SYMBOLS, cardKey, cardLabel } from '../components/Card';
+import { Card, CardBack, SUIT_NAMES, SUIT_SYMBOLS, cardKey, cardLabel } from '../components/Card';
+import { useToast } from '../components/Toast';
+import { MotionContext, useCountUp, useEnter, usePresence } from '../hooks/motion';
 import { useAuth } from '../context/AuthContext';
-import { ABANDON_MESSAGES, currentTurnId, isLegal, useGame, type GameView, type RoundResult, type SeatView } from '../context/GameContext';
+import { ABANDON_MESSAGES, currentTurnId, isLegal, sameCard, useGame, type GameView, type RoundResult, type SeatView } from '../context/GameContext';
 import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
@@ -43,6 +45,10 @@ export function GamePage() {
       </main>
     );
   }
+  return <MotionContext.Provider value={!game.restored}>{screen(game, connected)}</MotionContext.Provider>;
+}
+
+function screen(game: GameView, connected: boolean) {
   if (game.abandoned) return <Abandoned game={game} />;
   if (game.gameOver) return <GameOver game={game} />;
   return (
@@ -55,7 +61,8 @@ export function GamePage() {
         </p>
       )}
       <Board game={game} />
-      {game.roundSummary && <RoundSummary game={game} result={game.roundSummary} />}
+      <TrumpSheet game={game} />
+      {game.roundSummary && <RoundSummary key={game.roundSummary.roundNumber} game={game} result={game.roundSummary} />}
       {!game.roundSummary && game.decision && <ContinueOrEnd game={game} />}
     </>
   );
@@ -182,6 +189,8 @@ function useAspect(): [(el: HTMLElement | null) => void, number] {
 
 function Board({ game }: { game: GameView }) {
   const { user } = useAuth();
+  const { playCard } = useGame();
+  const { toast } = useToast();
   const me = user?.id ?? '';
   const turnId = currentTurnId(game);
   const [tableRef, aspect] = useAspect();
@@ -189,11 +198,40 @@ function Board({ game }: { game: GameView }) {
   const positions = new Map(order.map(({ seat, pos }) => [seat.userId, pos]));
   const mySeat = game.isSpectator ? null : (game.seats.find((s) => s.userId === me) ?? null);
   const bidTotal = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
+  // Two taps to play (animation-transitions.md, "Card selected state"): the first picks a card,
+  // the second (or the Play button) sends it.
+  const [selected, setSelected] = useState<CardData | null>(null);
   // The card just sent, until the server answers (a new prompt, or an error re-enabling the hand).
   const [sent, setSent] = useState<CardData | null>(null);
-  useEffect(() => setSent(null), [game.playRequest, game.error]);
+  // A rejected card flashes red; `n` restarts the flash if the same card is rejected again.
+  const [flash, setFlash] = useState<{ card: CardData; n: number } | null>(null);
+  const pending = useRef<CardData | null>(null);
+  // Declared before the reset below: an invalid_play_error also replaces playRequest.
+  useEffect(() => {
+    if (!game.error || !pending.current) return;
+    toast(game.error, 'error');
+    const card = pending.current;
+    pending.current = null;
+    setFlash((f) => ({ card, n: (f?.n ?? 0) + 1 }));
+  }, [game.error, toast]);
+  useEffect(() => {
+    setSent(null);
+    setSelected(null);
+  }, [game.playRequest, game.error]);
+  useEffect(() => {
+    if (!game.playRequest) pending.current = null;
+  }, [game.playRequest]);
+  const play = (card: CardData) => {
+    setSelected(null);
+    setSent(card);
+    pending.current = card;
+    playCard(card);
+  };
+
   const status = sent ? 'Playing your card…' : statusLine(game, me, turnId);
   const myMove = !sent && !!(game.trumpRequest || game.bidRequest || game.playRequest);
+  const stalled = turnId ? game.seats.find((s) => s.userId === turnId && !s.connected) : undefined;
+  const wonBy = game.lastTrick && !(game.trick && game.trick.cards.length > 0) ? game.lastTrick.winnerId : null;
 
   return (
     <main className={game.isSpectator ? 'game watching' : 'game'}>
@@ -210,6 +248,11 @@ function Board({ game }: { game: GameView }) {
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
+        {stalled && (
+          <p className="banner warn" role="status">
+            Game paused: waiting for {stalled.userId === me ? 'you' : stalled.displayName} to reconnect.
+          </p>
+        )}
         {game.notice && <GameNotice text={game.notice} />}
       </div>
 
@@ -226,6 +269,7 @@ function Board({ game }: { game: GameView }) {
               isMe={seat.userId === me}
               isDealer={seat.userId === game.dealerId}
               isTurn={seat.userId === turnId}
+              wonTrick={seat.userId === wonBy}
             />
           ))}
         </ol>
@@ -244,7 +288,8 @@ function Board({ game }: { game: GameView }) {
             <span>{bidProgress(mySeat)}</span>
           </div>
           <Actions game={game} />
-          <Hand game={game} sent={sent} onSend={setSent} />
+          <Hand game={game} sent={sent} selected={selected} flash={flash} onSelect={setSelected} onPlay={play} />
+          {game.playRequest && !sent && <PlayBar selected={selected} onPlay={play} />}
         </section>
       )}
 
@@ -302,13 +347,29 @@ function Disconnected({ deadline, compact = false }: { deadline: string | null; 
 }
 
 /** One player's place at the table: avatar, name, bid and tricks, cards left, dealer button. */
-function Seat({ seat, pos, isMe, isDealer, isTurn }: { seat: SeatView; pos: TablePos; isMe: boolean; isDealer: boolean; isTurn: boolean }) {
+function Seat({
+  seat,
+  pos,
+  isMe,
+  isDealer,
+  isTurn,
+  wonTrick,
+}: {
+  seat: SeatView;
+  pos: TablePos;
+  isMe: boolean;
+  isDealer: boolean;
+  isTurn: boolean;
+  wonTrick: boolean;
+}) {
   const cls = ['seat', isMe && 'you', isTurn && 'turn', !seat.connected && 'away'].filter(Boolean).join(' ');
   const cards = `${seat.handCount} card${seat.handCount === 1 ? '' : 's'}`;
   return (
     <li className={cls} style={pos} aria-current={isTurn ? 'true' : undefined}>
       <span className="seat-avatar">
         <Avatar config={seat.avatarConfig} size={AVATAR_SIZE.chip} />
+        {!seat.connected && <AwayIcon />}
+        {wonTrick && <WinRing />}
         {isDealer && (
           <span className="dealer-chip" title="Dealer">
             D<span className="visually-hidden">ealer</span>
@@ -322,20 +383,49 @@ function Seat({ seat, pos, isMe, isDealer, isTurn }: { seat: SeatView; pos: Tabl
         )}
       </span>
       <span className="seat-name">{isMe ? 'You' : seat.displayName}</span>
-      <span className={seat.bid === null ? 'seat-bid pending' : 'seat-bid'}>
-        {seat.bid === null ? (
-          <>
-            Bid <span aria-hidden="true">?</span>
-            <span className="visually-hidden">not placed yet</span>
-          </>
-        ) : (
-          <>
-            Won {seat.tricksWon}/{seat.bid}
-          </>
-        )}
-      </span>
+      {seat.bid === null ? (
+        <span className="seat-bid pending">
+          Bid <span aria-hidden="true">?</span>
+          <span className="visually-hidden">not placed yet</span>
+        </span>
+      ) : (
+        <BidChip key={seat.bid} bid={seat.bid} won={seat.tricksWon} />
+      )}
       {!seat.connected && <Disconnected deadline={seat.reconnectDeadline} compact />}
     </li>
+  );
+}
+
+/** "Won 1/3" once the bid is in: the chip bounces in when the bid locks, the count pops per trick. */
+function BidChip({ bid, won }: { bid: number; won: number }) {
+  const enter = useEnter();
+  return (
+    <span className={enter ? 'seat-bid chip in' : 'seat-bid chip'}>
+      Won <WonCount key={won} won={won} />/{bid}
+    </span>
+  );
+}
+
+function WonCount({ won }: { won: number }) {
+  const enter = useEnter();
+  return <span className={enter && won > 0 ? 'won-count pop' : 'won-count'}>{won}</span>;
+}
+
+/** The gold ring that pulses on the seat of whoever just won the trick. */
+function WinRing() {
+  return useEnter() ? <span className="win-ring" aria-hidden="true" /> : null;
+}
+
+/** Over the avatar of a player whose connection dropped. */
+function AwayIcon() {
+  return (
+    <span className="away-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+        <path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0" />
+        <circle cx="12" cy="19" r="1" fill="currentColor" />
+        <path d="M3 3l18 18" />
+      </svg>
+    </span>
   );
 }
 
@@ -363,14 +453,15 @@ function TableKey({ anyAway }: { anyAway: boolean }) {
 function Trump({ game }: { game: GameView }) {
   if (game.roundNumber === 0) return null;
   const card = game.trumpCard;
+  const choosing = game.stage === 'choosing_trump';
   // Two short lines at most, so the trick cards around it never cover it on a small table.
   let kicker = 'Trump';
   let label: string;
   let spoken: string;
-  if (game.stage === 'choosing_trump') {
+  if (choosing) {
     kicker = 'Wizard';
-    label = 'Dealer picks';
-    spoken = 'Wizard turned up: the dealer picks trump';
+    label = 'Dealer choosing…';
+    spoken = 'Wizard turned up: the dealer is choosing trump';
   } else if (game.trumpSuit) {
     label = `${SUIT_SYMBOLS[game.trumpSuit]} ${SUIT_NAMES[game.trumpSuit]}`;
     if (game.trumpSource === 'declaration') kicker = 'Trump · declared';
@@ -383,12 +474,38 @@ function Trump({ game }: { game: GameView }) {
   const red = game.trumpSuit === 'hearts' || game.trumpSuit === 'diamonds';
   return (
     <div className="trump" aria-label={spoken} role="group">
-      {card ? <Card card={card} size="small" /> : <span className="playing-card small empty" aria-hidden="true" />}
-      <span className="trump-text" aria-hidden="true">
-        <span className="trump-kicker">{kicker}</span>
-        <strong className={red ? 'red' : undefined}>{label}</strong>
-      </span>
+      {card ? (
+        <span className={choosing ? 'trump-card choosing' : 'trump-card'}>
+          {/* Keyed by round: each round's flip turns face up as it is dealt. */}
+          <FlipCard key={game.roundNumber} card={card} />
+        </span>
+      ) : (
+        <span className="playing-card small empty" aria-hidden="true" />
+      )}
+      <TrumpText key={`${game.roundNumber}-${choosing}-${game.trumpSuit}`} kicker={kicker} label={label} red={red} />
     </div>
+  );
+}
+
+/** A card that turns face up as it mounts (trump_revealed: rotateY with backface-visibility). */
+function FlipCard({ card }: { card: CardData }) {
+  const enter = useEnter();
+  return (
+    <span className={enter ? 'flip in' : 'flip'}>
+      <Card card={card} size="small" />
+      <CardBack size="small" />
+    </span>
+  );
+}
+
+/** The trump label, which pulses in when trump is settled. */
+function TrumpText({ kicker, label, red }: { kicker: string; label: string; red: boolean }) {
+  const enter = useEnter();
+  return (
+    <span className={enter ? 'trump-text in' : 'trump-text'} aria-hidden="true">
+      <span className="trump-kicker">{kicker}</span>
+      <strong className={red ? 'red' : undefined}>{label}</strong>
+    </span>
   );
 }
 
@@ -475,86 +592,201 @@ function statusLine(game: GameView, me: string, turnId: string | null): string {
 }
 
 function Actions({ game }: { game: GameView }) {
-  const { selectTrump, placeBid } = useGame();
-  const error = game.error && (
+  if (game.bidRequest) return <BidPicker key={game.bidRequest.allowedBids.join()} game={game} allowedBids={game.bidRequest.allowedBids} />;
+  if (game.playRequest) {
+    // The status line already says it's your turn, and a rejected card shows as a toast; only
+    // explain why some cards are dimmed.
+    const all = (game.hand ?? []).length;
+    if (game.playRequest.legalCards.length === all) return null;
+    return (
+      <div className="action-panel">
+        <p className="muted play-hint">You must follow the suit led, so only the highlighted cards can be played.</p>
+      </div>
+    );
+  }
+  // Choosing trump is a sheet over the board (TrumpSheet).
+  if (game.trumpRequest) return null;
+  return game.error ? (
     <p className="error" role="alert">
       {game.error}
     </p>
-  );
+  ) : null;
+}
 
-  if (game.trumpRequest) {
-    return (
-      <div className="action-panel">
-        <p className="action-title">Choose trump</p>
+/**
+ * The bid: pick a number from 0 to the trick count, then confirm. Under uneven bidding the
+ * forbidden number stays visible but disabled, with the reason as text (phones can't hover).
+ */
+function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[] }) {
+  const { placeBid } = useGame();
+  const [choice, setChoice] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    if (game.error) setSending(false);
+  }, [game.error]);
+  const allowed = new Set(allowedBids);
+  const tricks = game.roundNumber;
+  const options = Array.from({ length: tricks + 1 }, (_, i) => i);
+  const blocked = options.filter((b) => !allowed.has(b));
+  const soFar = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
+  const placed = game.seats.filter((s) => s.bid !== null).length;
+  const submit = () => {
+    if (choice === null) return;
+    setSending(true);
+    placeBid(choice);
+  };
+  return (
+    <div className="action-panel bid-picker">
+      <p className="action-title" id="bid-title">
+        How many tricks will you win?
+      </p>
+      <p className="muted bid-context">
+        {placed === 0 ? 'You bid first.' : `Bids so far: ${soFar}.`} {tricks} trick{tricks === 1 ? '' : 's'} this round.
+      </p>
+      <div className="bid-grid" role="group" aria-labelledby="bid-title">
+        {options.map((b) => (
+          <button
+            key={b}
+            type="button"
+            className={choice === b ? 'bid-num selected' : 'bid-num'}
+            aria-pressed={choice === b}
+            onClick={() => setChoice(b)}
+            disabled={!allowed.has(b) || sending}
+            aria-describedby={allowed.has(b) ? undefined : 'bid-blocked'}
+          >
+            {b}
+          </button>
+        ))}
+      </div>
+      {blocked.length > 0 && (
+        <p className="muted" id="bid-blocked">
+          Uneven bidding: you can't bid {blocked.join(' or ')}, because the total would equal the {tricks} trick
+          {tricks === 1 ? '' : 's'}.
+        </p>
+      )}
+      {game.error && (
+        <p className="error" role="alert">
+          {game.error}
+        </p>
+      )}
+      <button type="button" className="primary bid-submit" onClick={submit} disabled={choice === null || sending}>
+        {sending ? (
+          'Bidding…'
+        ) : choice === null ? (
+          'Pick a number'
+        ) : (
+          <>
+            Bid <span className="ui-num">{choice}</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The dealer's trump choice after a Wizard is turned up: a sheet that slides up over the board,
+ * with the hand repeated small so the choice can be made without closing it.
+ */
+function TrumpSheet({ game }: { game: GameView }) {
+  const { selectTrump } = useGame();
+  const { mounted, leaving } = usePresence(game.trumpRequest, 150);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (game.trumpRequest) first.current?.focus();
+  }, [game.trumpRequest]);
+  if (!mounted) return null;
+  return (
+    <div className={leaving ? 'sheet-backdrop leaving' : 'sheet-backdrop'}>
+      <div className="modal sheet" role="dialog" aria-modal="true" aria-labelledby="trump-title">
+        <h2 id="trump-title">Choose trump</h2>
+        <div className="sheet-flip">
+          {game.trumpCard && <Card card={game.trumpCard} />}
+          <p>A Wizard was turned up. As dealer, you name the trump suit for this round.</p>
+        </div>
+        {game.hand && game.hand.length > 0 && (
+          <div className="sheet-hand">
+            <p className="muted">Your hand</p>
+            <ul className="mini-hand">
+              {game.hand.map((c, i) => (
+                <li key={cardKey(c, i)}>
+                  <Card card={c} size="small" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="choice-grid suits">
-          {SUITS.map((suit: Suit) => (
-            <button key={suit} type="button" onClick={() => selectTrump(suit)} className={`suit-btn ${suit}`}>
+          {SUITS.map((suit: Suit, i) => (
+            <button
+              key={suit}
+              ref={i === 0 ? first : undefined}
+              type="button"
+              onClick={() => selectTrump(suit)}
+              className={`suit-btn ${suit}`}
+              disabled={leaving}
+            >
               <span aria-hidden="true">{SUIT_SYMBOLS[suit]}</span> {SUIT_NAMES[suit]}
             </button>
           ))}
         </div>
-        {error}
-      </div>
-    );
-  }
-  if (game.bidRequest) {
-    const allowed = new Set(game.bidRequest.allowedBids);
-    const options = Array.from({ length: game.roundNumber + 1 }, (_, i) => i);
-    const blocked = options.filter((b) => !allowed.has(b));
-    return (
-      <div className="action-panel">
-        <p className="action-title">How many tricks will you win?</p>
-        <div className="choice-grid">
-          {options.map((b) => (
-            <button key={b} type="button" className="primary" onClick={() => placeBid(b)} disabled={!allowed.has(b)}>
-              {b}
-            </button>
-          ))}
-        </div>
-        {blocked.length > 0 && (
-          <p className="muted">
-            Uneven bidding: you can't bid {blocked.join(' or ')}, because the total would equal the {game.roundNumber} trick
-            {game.roundNumber === 1 ? '' : 's'}.
+        {game.error && !leaving && (
+          <p className="error" role="alert">
+            {game.error}
           </p>
         )}
-        {error}
       </div>
-    );
-  }
-  if (game.playRequest) {
-    const all = (game.hand ?? []).length;
-    const legal = game.playRequest.legalCards.length;
-    // The status line already says it's your turn; only explain why some cards are dimmed.
-    if (legal === all && !error) return null;
-    return (
-      <div className="action-panel">
-        {legal < all && <p className="muted play-hint">You must follow the suit led, so only the highlighted cards can be played.</p>}
-        {error}
-      </div>
-    );
-  }
-  return error || null;
+    </div>
+  );
 }
 
-/** The player's hand. On their turn the legal cards are buttons; the rest are dimmed and disabled. */
-function Hand({ game, sent, onSend }: { game: GameView; sent: CardData | null; onSend: (card: CardData) => void }) {
-  const { playCard } = useGame();
+/**
+ * The player's hand. On their turn the legal cards are buttons: the first tap picks a card (it
+ * lifts), a second tap plays it. The rest are dimmed and disabled. Cards of the trump suit carry a
+ * gold border.
+ */
+function Hand({
+  game,
+  sent,
+  selected,
+  flash,
+  onSelect,
+  onPlay,
+}: {
+  game: GameView;
+  sent: CardData | null;
+  selected: CardData | null;
+  flash: { card: CardData; n: number } | null;
+  onSelect: (card: CardData) => void;
+  onPlay: (card: CardData) => void;
+}) {
   const myTurn = !!game.playRequest && !sent;
   return (
     <ul className="hand">
       {(game.hand ?? []).map((c, i) => {
         const legal = myTurn && isLegal(game, c);
+        const picked = legal && !!selected && sameCard(selected, c);
+        const trump = !!game.trumpSuit && c.suit === game.trumpSuit;
+        const flashing = !!flash && sameCard(flash.card, c);
+        const cls = [
+          'card-btn',
+          game.playRequest && (isLegal(game, c) ? 'legal' : 'unplayable'),
+          picked && 'selected',
+          trump && 'trump-suit',
+          // Two names, alternated, so a second rejection of the same card replays the flash.
+          flashing && `rejected r${flash!.n % 2}`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const name = cardLabel(c) + (trump ? ', trump' : '');
         return (
           <li key={cardKey(c, i)}>
             <button
               type="button"
-              className={game.playRequest ? (isLegal(game, c) ? 'card-btn legal' : 'card-btn unplayable') : 'card-btn'}
+              className={cls}
               disabled={!legal}
-              aria-label={legal ? `Play ${cardLabel(c)}` : cardLabel(c)}
-              onClick={() => {
-                onSend(c);
-                playCard(c);
-              }}
+              aria-label={!legal ? name : picked ? `Play ${name}` : `Choose ${name}`}
+              onClick={() => (picked ? onPlay(c) : onSelect(c))}
             >
               <Card card={c} />
             </button>
@@ -562,6 +794,17 @@ function Hand({ game, sent, onSend }: { game: GameView; sent: CardData | null; o
         );
       })}
     </ul>
+  );
+}
+
+/** Under the hand on your turn: confirms the picked card (the second tap, as a button). */
+function PlayBar({ selected, onPlay }: { selected: CardData | null; onPlay: (card: CardData) => void }) {
+  return (
+    <div className="play-bar">
+      <button type="button" className="primary" disabled={!selected} onClick={() => selected && onPlay(selected)}>
+        {selected ? `Play ${cardLabel(selected)}` : 'Tap a card to choose it'}
+      </button>
+    </div>
   );
 }
 
@@ -579,6 +822,8 @@ function Scoreboard({ game, turnId }: { game: GameView; turnId: string | null })
           </button>
         )}
       </div>
+      {/* More than five players: the body scrolls under a sticky header (ui-foundation.md). */}
+      <div className={game.seats.length > 5 ? 'score-scroll' : undefined}>
       <table className="score-table">
         <thead>
           <tr>
@@ -607,6 +852,7 @@ function Scoreboard({ game, turnId }: { game: GameView; turnId: string | null })
           ))}
         </tbody>
       </table>
+      </div>
       {full && <RoundTable game={game} history={game.history} />}
     </section>
   );
@@ -675,9 +921,13 @@ function useSecondsLeft(iso: string | null, fallbackMs: number): number {
   return Math.max(0, Math.ceil((end - now) / 1000));
 }
 
-/** The round just scored, over the board, for a few seconds (tap to close sooner). */
+/**
+ * The round just scored, over the board, for a few seconds (tap to close sooner). Rows slide in
+ * one after another, each score change counts up, then the new total flashes in.
+ */
 function RoundSummary({ game, result }: { game: GameView; result: RoundResult }) {
   const { dismissSummary } = useGame();
+  const enter = useEnter();
   const left = useSecondsLeft(null, ROUND_SUMMARY_MS);
   useEffect(() => {
     const t = setTimeout(dismissSummary, ROUND_SUMMARY_MS);
@@ -699,16 +949,8 @@ function RoundSummary({ game, result }: { game: GameView; result: RoundResult })
             </tr>
           </thead>
           <tbody>
-            {result.players.map((p) => (
-              <tr key={p.userId}>
-                <th scope="row">{game.names[p.userId] ?? 'Someone'}</th>
-                <td>{p.bid}</td>
-                <td>{p.tricksWon}</td>
-                <td>
-                  <Delta value={p.delta} />
-                </td>
-                <td className="num">{p.total}</td>
-              </tr>
+            {result.players.map((p, i) => (
+              <SummaryRow key={p.userId} game={game} row={p} index={i} animate={enter} />
             ))}
           </tbody>
         </table>
@@ -720,6 +962,40 @@ function RoundSummary({ game, result }: { game: GameView; result: RoundResult })
         </div>
       </div>
     </div>
+  );
+}
+
+/** Rows enter 80ms apart (--row-index); each count starts as its row lands (--duration-normal). */
+const ROW_STAGGER_MS = 80;
+const ROW_ENTER_MS = 250;
+
+function SummaryRow({ game, row, index, animate }: { game: GameView; row: RoundResult['players'][number]; index: number; animate: boolean }) {
+  const [delta, done] = useCountUp(row.delta, ROW_ENTER_MS + index * ROW_STAGGER_MS, animate);
+  const seat = game.seats.find((s) => s.userId === row.userId);
+  const exact = row.bid === row.tricksWon;
+  return (
+    <tr className={animate ? 'row-in' : undefined} style={{ '--row-index': index } as CSSProperties}>
+      <th scope="row">
+        <span className="score-player">
+          {seat && <Avatar config={seat.avatarConfig} size={AVATAR_SIZE.scoreboard} />}
+          <span>{game.names[row.userId] ?? 'Someone'}</span>
+        </span>
+      </th>
+      <td>{row.bid}</td>
+      <td>{row.tricksWon}</td>
+      <td>
+        <span className={exact ? 'delta pos' : 'delta neg'}>{delta > 0 ? `+${delta}` : delta}</span>
+      </td>
+      <td className="num">
+        {done ? (
+          <span key="total" className={animate ? 'total flash' : 'total'}>
+            {row.total}
+          </span>
+        ) : (
+          row.total - row.delta
+        )}
+      </td>
+    </tr>
   );
 }
 
@@ -800,37 +1076,54 @@ function Abandoned({ game }: { game: GameView }) {
   );
 }
 
-/** Winners, final standings and every round, with the countdown back to the lobby. */
+/**
+ * Winners, final standings and every round, with the countdown back to the lobby. A finished game
+ * opens with a celebration: the winner's name scales in under a confetti burst, then the standings
+ * stagger in and, after two seconds, the countdown.
+ */
 function GameOver({ game }: { game: GameView }) {
   const over = game.gameOver!;
+  const enter = useEnter();
   const left = useSecondsLeft(over.closesAt, 30_000);
   // The server then moves this socket to the lobby (lobby_snapshot), which navigates away.
   const { leave, leaving, error } = useLeave(game.roomId);
   const name = (id: string) => game.names[id] ?? 'Someone';
+  const avatarOf = (id: string) => game.seats.find((s) => s.userId === id)?.avatarConfig;
   const standings = [...over.finalScores].sort((a, b) => b.score - a.score);
   const winners = over.winnerIds.map(name);
   const early = over.status === 'incomplete';
 
   return (
-    <main className="page game-over">
+    <main className={enter ? 'page game-over in' : 'page game-over'}>
+      {enter && !early && <Confetti />}
       <p className="muted">{early ? 'Game ended early' : 'Game over'}</p>
       {early ? (
         <h1>No winner: the game was not finished</h1>
       ) : (
         <h1 className="winner">
-          <span aria-hidden="true">♛ </span>
+          <span className="crown" aria-hidden="true">
+            ♛
+          </span>{' '}
           {winners.length > 1 ? `${winners.join(' and ')} tie for the win` : `${winners[0]} wins`}
         </h1>
       )}
 
       <ol className="standings">
-        {standings.map((e, i) => (
-          <li key={e.player_id} className={over.winnerIds.includes(e.player_id) ? 'won' : undefined}>
-            <span className="order">{i + 1}</span>
-            <span className="grow">{name(e.player_id)}</span>
-            <strong className="num">{e.score}</strong>
-          </li>
-        ))}
+        {standings.map((e, i) => {
+          const avatar = avatarOf(e.player_id);
+          return (
+            <li
+              key={e.player_id}
+              className={over.winnerIds.includes(e.player_id) ? 'won' : undefined}
+              style={{ '--row-index': i } as CSSProperties}
+            >
+              <span className="order">{i + 1}</span>
+              {avatar && <Avatar config={avatar} size={AVATAR_SIZE.scoreboard} />}
+              <span className="grow">{name(e.player_id)}</span>
+              <strong className="num">{e.score}</strong>
+            </li>
+          );
+        })}
       </ol>
 
       {game.history.length > 0 && (
@@ -854,5 +1147,31 @@ function GameOver({ game }: { game: GameView }) {
         </p>
       )}
     </main>
+  );
+}
+
+/** A fixed, pseudo-random spread for the 40 confetti pieces (the same on every render). */
+const CONFETTI = Array.from({ length: 40 }, (_, i) => {
+  const r = (k: number) => {
+    const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return {
+    '--left': `${(r(1) * 100).toFixed(1)}%`,
+    '--dx': `${Math.round((r(2) - 0.5) * 160)}px`,
+    '--rot': `${Math.round(r(3) * 720 - 360)}deg`,
+    '--delay': `${Math.round(r(4) * 250)}ms`,
+    '--fall': `${Math.round(70 + r(5) * 30)}vh`,
+  } as CSSProperties;
+});
+
+/** game_over: a one-off burst of CSS confetti (40 pieces, 1.2s, no loop). Hidden under reduced motion. */
+function Confetti() {
+  return (
+    <div className="confetti" aria-hidden="true">
+      {CONFETTI.map((style, i) => (
+        <i key={i} className={`c${i % 4}`} style={style} />
+      ))}
+    </div>
   );
 }
