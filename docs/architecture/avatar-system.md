@@ -6,7 +6,7 @@ The Avatar System gives each Wizard player a persistent visual identity displaye
 
 This spec covers the avatar data model, API contract, frontend rendering, and edge-case handling. It is the authoritative reference for the avatar feature.
 
-> **Status:** built (`docs/development/remaining-work.md` prompt 7). Catalog: `server/src/shared/avatar.ts`; components: `client/src/components/Avatar.tsx` and `AvatarPicker.tsx`; layer files: `client/src/assets/avatar/`; migration `010_avatar_config_required.ts`. `docs/development/auth-follow-ups.md` §8 records why client SVG was removed.
+> **Status:** built (`docs/development/remaining-work.md` prompt 7). Catalog: `server/src/shared/avatar.ts`; components: `client/src/components/Avatar.tsx` and `AvatarPicker.tsx`; layer files: `client/src/assets/avatar/`; schema: `users.avatar_config` in migration `001_initial_schema.ts` (originally `010_avatar_config_required.ts`). `docs/development/auth-follow-ups.md` §8 records why client SVG was removed.
 
 ## Avatar Configuration
 
