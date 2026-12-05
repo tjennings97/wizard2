@@ -6,33 +6,32 @@ The record of what has been deployed to production, newest first.
 
 Merging to `master` does **not** deploy. Railway's automatic deploys are off (decided 2026-12-05); production changes only when someone deploys on purpose, with **Deploy Latest Commit** in the Railway dashboard. That deploys the whole of `master` as it is at that moment. A **release** is one such deploy. It is named by its date, `release-YYYY-MM-DD` (add `-2`, `-3` for a second or third release on the same day), and the deployed commit carries a git tag of the same name.
 
-**Which release is live?** Railway → `wizard-app` → **Deployments** shows the active deployment's commit. `git tag --points-at <commit>` (or the headings below) names the release. Anything merged to `master` after that commit is not live yet; it is listed under Unreleased.
+**Which release is live?** Railway → `wizard-app` → **Deployments** shows the active deployment's commit. `git tag --points-at <commit>` (or the headings below) names the release. Anything merged to `master` after that commit is not live yet: `git log <live tag>..origin/master --merges --first-parent --oneline` lists it.
 
-**Adding notes.** Every PR adds its notes under **Unreleased**, in the PR itself, headed by its PR number. Each PR's notes have:
+**Writing a release entry.** Entries are written at release time, not in each PR. Two commands give what goes in it, from the previous release's tag:
 
-- **Contents:** what changed, written for someone deciding whether this release caused a problem: user-visible changes first, then server, infrastructure and docs.
+```bash
+git log release-<previous>..origin/master --merges --first-parent --format='%s%n  %b'   # merged PRs
+git diff --stat release-<previous>..origin/master -- server/migrations                    # new migrations
+```
+
+Each entry has:
+
+- **Contents:** what changed, by PR, written for someone deciding whether this release caused a problem: user-visible changes first, then server, infrastructure and docs.
 - **Migrations:** the new files in `server/migrations/`, or "none". Say whether a migration rewrites or deletes data, because that needs a dump before the release (`docs/operations/backup-recovery.md`, Manual Backup).
-- **Deploy notes:** anything that must be done outside the code, such as a Railway variable to add before deploying, or a manual step after. Say "none" if there is nothing.
+- **Deploy notes:** what was done outside the code (variables added, manual steps), and anything notable about the deploy. Say "none" if there was nothing.
 
-**Releasing.** The procedure is in the Deployment and Infrastructure Plan, Releasing. In short: check `master`, move the Unreleased notes under a new release heading (a small PR; merging it does not deploy), deploy the latest commit when no one is playing, check it, and tag it.
+**Pending deploy steps.** The one thing a PR records here itself: if it needs something done at deploy time that the commands above would not show (a Railway variable to add, a setting to change, a manual step before or after), it adds a line under Pending Deploy Steps below, naming the PR. Most PRs never touch this file. At release time the pending steps are done, moved into the release's deploy notes, and cleared.
+
+**Releasing.** The procedure is in the Deployment and Infrastructure Plan, Releasing. In short: check `master`, write the release entry and clear the pending steps (a small PR; merging it does not deploy), deploy the latest commit when no one is playing, check it, and tag it.
 
 **Rollbacks.** Redeploying an older deployment from Railway's dashboard is recorded under the release it rolled back (what, to which release, when, why), in the PR that fixes the problem. The fix must be on `master` before the next deploy: Deploy Latest Commit ships `master` as it is, including the change that was rolled back.
 
-## Unreleased
+## Pending Deploy Steps
 
-Merged to `master`, not yet deployed.
+Steps a merged PR needs at the next release. Add a line per step, naming the PR; the release clears them.
 
-### #30: Launch documentation and release process
-
-**Contents**
-- Docs: a step-by-step first-launch walkthrough in the Railway dashboard, as production was actually set up (domain only after the first deploy, so `APP_ORIGIN` takes two passes; `create-admin` run in `railway ssh`).
-- Docs: backups rewritten for the Hobby plan, where Railway's scheduled backups are not available: weekly manual `pg_dump`, a dump before any data-rewriting migration, and restore from a dump. Migration-failure recovery follows the forward-only decision.
-- Docs: Railway's edge redirects HTTP to HTTPS itself; the results of the post-launch checks.
-- Process: automatic deploys off; releases are deliberate (Deploy Latest Commit), named `release-YYYY-MM-DD`, tagged, and recorded here.
-
-**Migrations:** none.
-
-**Deploy notes:** none for this change itself. Railway's automatic deploys must already be disabled (`wizard-app` → Settings) before this merges, or the merge deploys.
+None.
 
 ## release-2026-12-01: Launch
 

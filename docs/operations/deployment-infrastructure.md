@@ -81,13 +81,13 @@ Merging and deploying are separate steps. Pull requests merge into `master` afte
 
 ## Releasing
 
-Railway's automatic deploys are off (decided 2026-12-05), because every deploy restarts the server and abandons games in progress. A release deploys the whole of `master` as it is at that moment, with **Deploy Latest Commit**. Releases are recorded in `docs/operations/releases.md` and named `release-YYYY-MM-DD` (`-2`, `-3` for further releases the same day).
+Railway's automatic deploys are off (decided 2026-12-05), because every deploy restarts the server and abandons games in progress. A release deploys the whole of `master` as it is at that moment, with **Deploy Latest Commit**. Each release gets an entry in `docs/operations/releases.md`, written at release time, and is named `release-YYYY-MM-DD` (`-2`, `-3` for further releases the same day).
 
 **Procedure.**
 
-1. **Check `master`.** Everything under Unreleased in `docs/operations/releases.md` is meant to ship together. Run the full suite on an up-to-date `master` (`docs/development/getting-started.md`) until CI does it for you.
-2. **Prepare.** If any Unreleased notes list a migration that rewrites or deletes data, take a dump first (`docs/operations/backup-recovery.md`, Manual Backup). Add any Railway variables the notes ask for. Railway may stage the change and ask you to deploy it; any deploy restarts the server, so apply it at the quiet moment of step 4, together with step 5, and check afterwards that the variable is in place.
-3. **Write the release record.** On a branch, move the Unreleased notes under a new heading `release-YYYY-MM-DD` with a short summary, open a PR and merge it. Merging does not deploy.
+1. **Check `master`.** Everything merged since the last release tag ships together: list it with `git log release-<previous>..origin/master --merges --first-parent --oneline`. Run the full suite on an up-to-date `master` (`docs/development/getting-started.md`) until CI does it for you.
+2. **Prepare.** Do the Pending Deploy Steps in `docs/operations/releases.md` that come before a deploy. If a new migration (`git diff --stat release-<previous>..origin/master -- server/migrations`) rewrites or deletes data, take a dump first (`docs/operations/backup-recovery.md`, Manual Backup). For a variable those steps add, Railway may stage the change and ask you to deploy it; any deploy restarts the server, so apply it at the quiet moment of step 4, together with step 5, and check afterwards that the variable is in place.
+3. **Write the release record.** On a branch, add the `release-YYYY-MM-DD` entry to `docs/operations/releases.md` from the commands in its "Writing a release entry", move the pending deploy steps into its deploy notes and clear them, then open a PR and merge it. Merging does not deploy.
 4. **Pick a quiet moment.** Check the lobby: no game in progress.
 5. **Deploy.** Railway dashboard: `Cmd+K` (Command Palette) → **Deploy Latest Commit**. Confirm the new deployment's commit is the merge from step 3.
 6. **Watch it.** The deploy log shows the build, the pre-deploy stage (`migrations applied`; empty `files` when there is no new migration), then `server listening`, and the deployment goes active after the healthcheck. Then sign in and open a room.
