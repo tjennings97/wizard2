@@ -200,9 +200,11 @@ Local dev: `.env` file (not committed). See `.env.example` for required keys.
 
 - **Platform:** Railway — single service, single domain
 - **Environments:** local dev and production only; no staging. E2E tests run in CI on every PR; k6 performance tests run on a CI schedule
-- **Deploy:** Auto-deploy on push to `master` branch (GitHub); PRs to `master` must pass CI. Service settings live in the Railway dashboard (no `railway.json`)
+- **Deploy:** Railway automatic deploys are **off**: merging to `master` does not deploy. A release deploys `master` on purpose with Railway's **Deploy Latest Commit**, when no game is in progress (Releasing in the deployment plan). PRs to `master` must pass CI; keep `master` deployable. Service settings live in the Railway dashboard (no `railway.json`)
 - **Migrations:** Railway pre-deploy command `npm run migrate:latest -w server`; forward-only (never rolled back in production; each migration must keep the previous deployment's code working)
 - **Rollback:** Railway deploy history UI
+- **Releases:** entries in `docs/operations/releases.md` are written at release time (`release-YYYY-MM-DD`, tag on the deployed commit). A PR touches that file only to add a Pending Deploy Steps line when it needs something done at deploy time (a Railway variable, a manual step)
+- **Backups:** Hobby plan has no scheduled backups; weekly manual `pg_dump` (`docs/operations/backup-recovery.md`)
 - **TLS:** Let's Encrypt via Railway; HTTP redirected to HTTPS (`httpsRedirect`, production only); WebSocket connections upgrade to WSS
 - **Budget:** $10–20/month target
 
@@ -240,3 +242,4 @@ The documents below, in this repo, are the source of truth for the project's spe
 | Observability & Alerting Guide | docs/operations/observability-alerting.md |
 | Grafana Cloud Onboarding (manual setup, panel and alert queries) | docs/operations/grafana-cloud-onboarding.md |
 | Backup & Recovery Runbook | docs/operations/backup-recovery.md |
+| Releases (what is in production; pending deploy steps) | docs/operations/releases.md |
