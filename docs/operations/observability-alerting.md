@@ -475,7 +475,7 @@ sum(increase(rate_limit_hits_total{env="production"}[10m])) > 5
 
 ### Alert suppression during deploys
 
-Railway redeploys the app automatically on push to `main`. A redeploy causes a brief process restart during which the health check will fail and WebSocket connections will be disrupted. To avoid spurious Sev 1 alerts during planned deploys, manually silence the health check and WebSocket alerts in Grafana Cloud for a 5-minute window around each production deploy. This can be done via Grafana's silence feature in the Alerting section.
+Production is deployed by hand (Releasing in `docs/operations/deployment-infrastructure.md`); merging does not deploy. A deploy causes a brief process restart during which the health check will fail and WebSocket connections will be disrupted. To avoid spurious Sev 1 alerts during planned deploys, manually silence the health check and WebSocket alerts in Grafana Cloud for a 5-minute window around each production deploy. This can be done via Grafana's silence feature in the Alerting section.
 
 ## k6 Performance Test Metrics
 
@@ -687,4 +687,4 @@ There is no formal on-call rotation for this personal project. However, the foll
 - Review the Infrastructure Health dashboard in Grafana for any sustained error rate or latency trends that did not trigger an alert (e.g. a slow upward drift in p95 latency).
 - Review `games_completed_total` with `status="incomplete"` for an unexpected increase in incomplete games, which may indicate a player drop or reconnection problem.
 - Review `bug_reports_total` for any increase in report volume, particularly at `severity=high`.
-- Verify that Railway's automated Postgres backups ran successfully (Railway dashboard → `wizard-db` → Backups tab).
+- Take the weekly manual database dump and check it (`docs/operations/backup-recovery.md`, Manual Backup). Railway's scheduled backups are not available on the Hobby plan.

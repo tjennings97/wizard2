@@ -28,7 +28,7 @@ All game logic is isolated in the game engine. The socket layer calls engine met
 | Logging | pino | Structured JSON; high throughput; minimal overhead |
 | Metrics | prom-client | Prometheus-compatible; standard in Node.js |
 | Observability | Grafana Cloud (free tier) | Hosted dashboards; scrapes `/api/v1/metrics`; no self-hosted infra |
-| Hosting | Railway | App + Postgres collocated; WebSocket support; auto-deploy from GitHub |
+| Hosting | Railway | App + Postgres collocated; WebSocket support; deployed from GitHub `master` on demand (automatic deploys off) |
 | API style | REST, `/api/v1/` prefix | Simple; versioned from day one |
 | API spec | OpenAPI 3.0 | Spec-first; contract for tests and AI task context |
 | API tests | pytest + requests | Familiar; readable; decoupled from Node test runner |
