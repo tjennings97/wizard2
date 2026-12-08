@@ -401,7 +401,7 @@ describe('room membership events', () => {
     expect(snap.payload).toEqual({
       room_id: roomId,
       host_id: ann.id,
-      config: { roundCount: 60, bidRule: 'open', deckType: 'standard' },
+      config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
       members: [expect.objectContaining({ userId: ann.id, role: 'player', joinOrder: 1, isHost: true, connected: true })],
     });
     const joined = await a.waitFor('user_joined');
@@ -428,12 +428,12 @@ describe('room membership events', () => {
   });
 
   it('broadcasts user_joined, clamps round count, and stamps increasing seq', async () => {
-    const [ann, bob, cat] = await Promise.all([createUser('Ann'), createUser('Bob'), createUser('Cat')]);
+    const [ann, bob, cat, dan, eve] = await Promise.all(['Ann', 'Bob', 'Cat', 'Dan', 'Eve'].map((n) => createUser(n)));
     const a = await online(ann);
     const roomId = await openRoom(ann);
     await a.waitFor('room_snapshot');
     const b = await online(bob);
-    await online(cat);
+    await Promise.all([cat, dan, eve].map((u) => online(u)));
     const markA = a.length;
 
     await join(bob, roomId);
@@ -442,13 +442,20 @@ describe('room membership events', () => {
 
     const joined = await a.waitFor('user_joined', (p) => p.user_id === bob.id);
     expect(joined.payload).toMatchObject({ role: 'player', avatar_config: TEST_AVATAR, seat_index: 1, player_count: 2, spectator_count: 0 });
-    const cfg = await a.waitFor('room_config_updated', () => true, { from: markA });
-    expect(cfg.payload).toEqual({ room_id: roomId, config: { roundCount: 30, bidRule: 'open', deckType: 'standard' } });
-    expect(cfg.index).toBeGreaterThan(joined.index);
 
-    await join(cat, roomId, 'spectator');
-    const spec = await a.waitFor('user_joined', (p) => p.user_id === cat.id);
-    expect(spec.payload).toMatchObject({ role: 'spectator', seat_index: null, player_count: 2, spectator_count: 1 });
+    // The room already offers the three-player maximum (20), so only a fourth player lowers it.
+    await join(cat, roomId);
+    await a.waitFor('user_joined', (p) => p.user_id === cat.id);
+    expect(a.events('room_config_updated')).toHaveLength(0);
+    await join(dan, roomId);
+    const danJoined = await a.waitFor('user_joined', (p) => p.user_id === dan.id);
+    const cfg = await a.waitFor('room_config_updated', () => true, { from: markA });
+    expect(cfg.payload).toEqual({ room_id: roomId, config: { roundCount: 15, bidRule: 'open', deckType: 'standard' } });
+    expect(cfg.index).toBeGreaterThan(danJoined.index);
+
+    await join(eve, roomId, 'spectator');
+    const spec = await a.waitFor('user_joined', (p) => p.user_id === eve.id);
+    expect(spec.payload).toMatchObject({ role: 'spectator', seat_index: null, player_count: 4, spectator_count: 1 });
     // A spectator does not change the maximum.
     expect(a.events('room_config_updated')).toHaveLength(1);
 

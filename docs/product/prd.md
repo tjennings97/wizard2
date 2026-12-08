@@ -162,7 +162,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 **Room chat:** Chat is available to all players and spectators in the room from the moment the room opens. Chat persists for the duration of the room lifecycle and is not stored after the room closes.
 
-**Round selection:** The host selects the number of rounds before starting. The selector shows all valid options from 1 to the computed maximum (`floor(60 / playerCount)`). The maximum updates live as players join or leave. Round count is locked when the game starts.
+**Round selection:** The host selects the number of rounds before starting. The selector shows all valid options from 1 to the computed maximum (`floor(60 / max(3, playerCount))`): a room with fewer than 3 players offers the 3-player maximum of 20, since a game cannot start with fewer. The maximum updates live as players join or leave. Round count is locked when the game starts.
 
 **Bid total rule:** The host selects one of two modes before starting:
 

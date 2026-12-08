@@ -36,9 +36,13 @@ export const ACTIVE_ROOM_STATES: readonly RoomState[] = ['open', 'in_progress', 
 /** States listed in the lobby. */
 export const LOBBY_ROOM_STATES: readonly RoomState[] = ['open', 'in_progress'];
 
-/** Maximum rounds for a player count: floor(deckSize / playerCount). A room always has ≥ 1 player. */
+/**
+ * Maximum rounds a room offers for its player count: floor(deckSize / playerCount), counting at
+ * least MIN_PLAYERS_TO_START players. A game cannot start with fewer, so a room of one or two
+ * offers the three-player maximum (20) rather than 60 or 30.
+ */
 export function maxRounds(playerCount: number, deckSize: number = STANDARD_DECK_SIZE): number {
-  return Math.floor(deckSize / Math.max(1, playerCount));
+  return Math.floor(deckSize / Math.max(MIN_PLAYERS_TO_START, playerCount));
 }
 
 export function defaultConfig(playerCount: number): RoomConfig {

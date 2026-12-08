@@ -86,7 +86,7 @@ describe('POST /rooms', () => {
     expect(res.body).toMatchObject({
       state: 'open',
       hostUserId: host.id,
-      config: { roundCount: 60, bidRule: 'open', deckType: 'standard' },
+      config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
       closedAt: null,
       members: [
         { userId: host.id, displayName: 'Host', role: 'player', joinOrder: 1, isHost: true, connected: false },
@@ -104,7 +104,7 @@ describe('POST /rooms', () => {
         spectatorCount: 0,
         maxPlayers: 10,
         maxSpectators: 5,
-        config: { roundCount: 60, bidRule: 'open', deckType: 'standard' },
+        config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
       }),
     ]);
   });
@@ -117,9 +117,9 @@ describe('POST /rooms', () => {
 
   it('rejects an invalid config', async () => {
     const host = await createUser('Host');
-    const tooMany = await api().post('/api/v1/rooms').set('Cookie', host.cookie).send({ config: { roundCount: 61 } });
+    const tooMany = await api().post('/api/v1/rooms').set('Cookie', host.cookie).send({ config: { roundCount: 21 } });
     expect(tooMany.status).toBe(400);
-    expect(tooMany.body.code).toBe('ROUND_COUNT_EXCEEDS_MAX');
+    expect(tooMany.body).toMatchObject({ code: 'ROUND_COUNT_EXCEEDS_MAX', message: 'Maximum rounds for 3 players is 20.' });
 
     const bad = await api()
       .post('/api/v1/rooms')
@@ -198,9 +198,10 @@ describe('POST /rooms/{roomId}/join', () => {
   it('lowers the round count to the new maximum as players join', async () => {
     const [host, ...others] = await users(5);
     const room = await openRoom(host);
-    expect(room.config.roundCount).toBe(60);
+    // A room offers at most the three-player maximum until a fourth player joins.
+    expect(room.config.roundCount).toBe(20);
 
-    const expected = [30, 20, 15, 12];
+    const expected = [20, 20, 15, 12];
     for (const [i, p] of others.entries()) {
       const res = await join(p, room.id);
       expect(res.body.config.roundCount).toBe(expected[i]);

@@ -72,7 +72,7 @@ This flow covers the waiting room from entry through game start. Host and non-ho
 
 | Control | Options | Notes |
 | --- | --- | --- |
-| Round count | 1 – floor(60 / playerCount) | Selector updates live as players join/leave |
+| Round count | 1 – floor(60 / max(3, playerCount)) | Never more than 20 (the 3-player maximum), even before 3 players have joined. Selector updates live as players join/leave |
 | Bid rule | Open bidding (default) / Uneven | Uneven: dealer’s bid cannot make sum equal trick count (from round 2; round 1 is unrestricted) |
 | Start game | Button enabled when ≥ 3 players | Disabled below 3 players; grayed with count shown |
 

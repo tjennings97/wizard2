@@ -117,6 +117,11 @@ components:
         roundCount:
           type: integer
           minimum: 1
+          maximum: 20
+          description: >
+            At most Math.floor(60 ÷ max(3, playerCount)): 20 until a fourth
+            player joins. Lowered automatically when a joining player makes it
+            exceed the new maximum.
           example: 10
         bidRule:
           type: string

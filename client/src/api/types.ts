@@ -65,7 +65,8 @@ export const DECK_SIZE = 60;
 export const MIN_PLAYERS_TO_START = 3;
 export const MAX_PLAYERS = 10;
 export const MAX_SPECTATORS = 5;
-export const maxRounds = (playerCount: number) => Math.floor(DECK_SIZE / Math.max(1, playerCount));
+/** Rounds a room offers: counts at least MIN_PLAYERS_TO_START players, so never more than 20. */
+export const maxRounds = (playerCount: number) => Math.floor(DECK_SIZE / Math.max(MIN_PLAYERS_TO_START, playerCount));
 
 // --- Game (docs/api/websocket-events.md) -------------------------------------------------
 
