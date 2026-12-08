@@ -71,7 +71,7 @@ const roundCountTooHigh = (playerCount: number) =>
   new ApiError(
     400,
     'ROUND_COUNT_EXCEEDS_MAX',
-    `Maximum rounds for ${playerCount} player${playerCount === 1 ? '' : 's'} is ${maxRounds(playerCount)}.`,
+    `Maximum rounds for ${Math.max(MIN_PLAYERS_TO_START, playerCount)} players is ${maxRounds(playerCount)}.`,
   );
 
 /** Serialises every room-membership change a user makes (create, join, leave). */

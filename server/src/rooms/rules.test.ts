@@ -2,8 +2,8 @@ import { clampConfig, configFromStored, configToStored, defaultConfig, joinRejec
 
 describe('maxRounds', () => {
   it.each([
-    [1, 60],
-    [2, 30],
+    [1, 20],
+    [2, 20],
     [3, 20],
     [4, 15],
     [5, 12],
@@ -19,7 +19,11 @@ describe('maxRounds', () => {
 
 describe('clampConfig', () => {
   it('lowers roundCount to the new maximum', () => {
-    expect(clampConfig(defaultConfig(1), 3).roundCount).toBe(20);
+    expect(clampConfig(defaultConfig(1), 4).roundCount).toBe(15);
+  });
+  it('offers at most the three-player maximum before three players have joined', () => {
+    expect(defaultConfig(1).roundCount).toBe(20);
+    expect(clampConfig(defaultConfig(1), 3)).toEqual(defaultConfig(1));
   });
   it('returns the same object when roundCount still fits', () => {
     const config = { ...defaultConfig(1), roundCount: 5 };
