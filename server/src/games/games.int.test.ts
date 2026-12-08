@@ -492,6 +492,36 @@ describe('session refresh on game actions', () => {
 });
 
 describe('joining a game in progress', () => {
+  it("puts a held seat's reconnectDeadline in state_snapshot, for clients that missed player_disconnected", async () => {
+    const t = await startTable();
+    const [host, p2, p3] = t.pc;
+    p3.close();
+    const disc = await host.waitFor('player_disconnected');
+    const deadline: string = disc.payload.reconnect_deadline;
+    type Snap = { payload: { game_state: { players: { userId: string; reconnectDeadline: string | null }[] } } };
+    const deadlines = (snap: Snap) => Object.fromEntries(snap.payload.game_state.players.map((p) => [p.userId, p.reconnectDeadline]));
+    const expected = { [t.players[0].id]: null, [t.players[1].id]: null, [t.players[2].id]: deadline };
+
+    // A spectator who arrives after the disconnect.
+    const watcher = await createUser('Watcher');
+    await api().post(`/api/v1/rooms/${t.roomId}/join`).set('Cookie', watcher.cookie).send({ role: 'spectator' }).expect(200);
+    const w = connect(server.url, watcher.cookie);
+    clients.push(w);
+    expect(deadlines(await w.waitFor('state_snapshot'))).toEqual(expected);
+
+    // A player who asks to resync.
+    const from = p2.length;
+    emit(p2, 'sync_request', { player_id: t.players[1].id });
+    expect(deadlines(await p2.waitFor('state_snapshot', () => true, { from }))).toEqual(expected);
+
+    // Once they are back, the deadline is cleared.
+    clients.push(connect(server.url, t.players[2].cookie));
+    await host.waitFor('player_reconnected');
+    const again = p2.length;
+    emit(p2, 'sync_request', { player_id: t.players[1].id });
+    expect(deadlines(await p2.waitFor('state_snapshot', () => true, { from: again }))[t.players[2].id]).toBeNull();
+  });
+
   it('a reconnecting player gets state_snapshot with only their own hand, then their pending bid_request', async () => {
     decks[1] = stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), S('clubs', 3)]);
     const t = await startTable();

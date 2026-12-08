@@ -132,6 +132,8 @@ export interface PlayerStateView {
   cumulativeScore: number;
   /** False while the player's seat is held for them to reconnect. */
   connected: boolean;
+  /** When the held seat is given up (ISO-8601), while connected is false; null otherwise. */
+  reconnectDeadline?: string | null;
 }
 
 /** The fields of GameStateView (game.toPlayerView / toSpectatorView) the client reads. */
