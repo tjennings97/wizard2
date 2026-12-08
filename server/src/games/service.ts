@@ -107,6 +107,14 @@ export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 /** game_time_warning goes out this long before the limit. */
 export const GAME_TIME_WARNING_LEAD_MS = 15 * 60 * 1000;
 
+/**
+ * The view sent in state_snapshot: the engine's filtered view, with each player's reconnectDeadline
+ * (ISO-8601) while their seat is held after a dropped connection, null otherwise.
+ */
+export type SnapshotView = Omit<GameStateView, 'players'> & {
+  players: (GameStateView['players'][number] & { reconnectDeadline: string | null })[];
+};
+
 /** A reconnect that missed more events than this gets the state_snapshot without the replay. */
 export const MAX_REPLAY_EVENTS = 200;
 
@@ -143,8 +151,11 @@ class LiveGame {
    * ended; re-sent after state_snapshot. Nothing else is applied to an ended game.
    */
   ended: { event: string; payload: unknown } | null = null;
-  /** Seat holds of disconnected players (the RECONNECT_WINDOW_MS reconnection window), by user id. */
-  readonly away = new Map<string, NodeJS.Timeout>();
+  /**
+   * Seat holds of disconnected players (the RECONNECT_WINDOW_MS reconnection window), by user id:
+   * the timer and when it fires (the reconnect_deadline, also sent in each state_snapshot).
+   */
+  readonly away = new Map<string, { timer: NodeJS.Timeout; deadline: Date }>();
   /**
    * The held seats that follow a real dropped connection, which ws_reconnections_total counts.
    * Not the holds for players who had no socket in the room when the game started.
@@ -317,7 +328,7 @@ export class GameService {
   async withView(
     roomId: string,
     userId: string,
-    fn: (view: GameStateView, seq: number, prompt: { event: string; payload: unknown } | null, replay: ReplayedEvent[]) => void,
+    fn: (view: SnapshotView, seq: number, prompt: { event: string; payload: unknown } | null, replay: ReplayedEvent[]) => void,
     replayAfter: number | null = null,
   ): Promise<boolean> {
     const live = this.byRoom.get(roomId);
@@ -332,7 +343,7 @@ export class GameService {
           logger.error({ err, ...this.logFields(live, { userId, traceId: null }), replayAfter }, 'replay read failed');
         }
       }
-      fn(this.viewFor(live.game, userId), seq, this.pendingPrompt(live, userId), replay);
+      fn(this.snapshotView(live, userId), seq, this.pendingPrompt(live, userId), replay);
     });
     return true;
   }
@@ -971,7 +982,7 @@ export class GameService {
     if (afterDisconnect) live.reconnecting.add(userId);
     const deadline = new Date(Date.now() + this.reconnectWindowMs);
     const timer = setTimeout(() => {
-      if (live.away.get(userId) !== timer || this.byRoom.get(live.game.roomId) !== live) return;
+      if (live.away.get(userId)?.timer !== timer || this.byRoom.get(live.game.roomId) !== live) return;
       live.away.delete(userId);
       if (live.reconnecting.delete(userId)) wsReconnectionsTotal.inc({ outcome: 'timeout' });
       logger.warn({ ...this.logFields(live, { userId, traceId: null }), event: 'game.reconnect_timeout' }, 'reconnection window expired');
@@ -980,7 +991,7 @@ export class GameService {
         .catch((err) => logger.error({ err, ...this.logFields(live, { userId, traceId: null }) }, 'player timeout handling failed'));
     }, this.reconnectWindowMs);
     timer.unref();
-    live.away.set(userId, timer);
+    live.away.set(userId, { timer, deadline });
     live.game.getPlayer(userId).connected = false;
     return {
       to: 'room',
@@ -993,9 +1004,9 @@ export class GameService {
   /** Clears the user's seat hold. Returns whether there was one. */
   private clearSeatHold(live: LiveGame, userId: string): boolean {
     live.reconnecting.delete(userId);
-    const timer = live.away.get(userId);
-    if (!timer) return false;
-    clearTimeout(timer);
+    const hold = live.away.get(userId);
+    if (!hold) return false;
+    clearTimeout(hold.timer);
     live.away.delete(userId);
     return true;
   }
@@ -1040,7 +1051,7 @@ export class GameService {
 
   /** Every timer of the game: seat holds, the continue decision and the time limit. */
   private clearTimers(live: LiveGame): void {
-    for (const t of live.away.values()) clearTimeout(t);
+    for (const hold of live.away.values()) clearTimeout(hold.timer);
     live.away.clear();
     this.clearContinueTimer(live);
     if (live.warningTimer) clearTimeout(live.warningTimer);
@@ -1146,6 +1157,19 @@ export class GameService {
 
   private viewFor(game: Game, userId: string): GameStateView {
     return game.activePlayers.some((p) => p.id === userId) ? game.toPlayerView(userId) : game.toSpectatorView();
+  }
+
+  /**
+   * The state_snapshot view: viewFor plus each player's reconnectDeadline while their seat is held
+   * (null otherwise), so a client that missed player_disconnected still shows the countdown. The
+   * deadline lives here, beside the timer, not in the engine.
+   */
+  private snapshotView(live: LiveGame, userId: string): SnapshotView {
+    const view = this.viewFor(live.game, userId);
+    return {
+      ...view,
+      players: view.players.map((p) => ({ ...p, reconnectDeadline: live.away.get(p.userId)?.deadline.toISOString() ?? null })),
+    };
   }
 
   /** The room's live game, if `userId` is seated in it. */

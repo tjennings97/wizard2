@@ -245,7 +245,11 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
       tricksWon: p.tricksWon,
       score: p.cumulativeScore,
       connected: p.connected,
-      reconnectDeadline: p.connected ? null : (same?.seats.find((s) => s.userId === p.userId)?.reconnectDeadline ?? null),
+      // From the snapshot when the seat is held; a client that missed player_disconnected (it joined
+      // or reconnected later) still gets the countdown. Older servers omit it: keep what we had.
+      reconnectDeadline: p.connected
+        ? null
+        : (p.reconnectDeadline ?? same?.seats.find((s) => s.userId === p.userId)?.reconnectDeadline ?? null),
     }));
   return {
     gameId: view.gameId,
