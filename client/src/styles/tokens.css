@@ -56,13 +56,14 @@
   --card-rule: #d8c79c;
   --card-back: #1d5bb5;
   --card-back-line: rgb(246 220 138 / 0.45);
-  /* Wizard: azure ink in a gilt ring with a glow. Jester: crimson ink in a crimson ring. */
+  /* Wizard: azure ink in a gilt ring with a glow. Jester: the same azure ink in an azure ring
+     (no gilt), lettered E. */
   --wizard-border: #d9ad3c;
   --wizard-ink: #1d4fa8;
   --wizard-glow: rgb(246 220 138 / 0.55);
-  --jester-border: #b3241c;
-  --jester-ink: #b3241c;
-  --jester-glow: rgb(179 36 28 / 0.12);
+  --jester-border: #1d4fa8;
+  --jester-ink: #1d4fa8;
+  --jester-glow: rgb(29 79 168 / 0.1);
   /* Light text on a card back (the cards-in-hand count). */
   --card-back-text: #ffffff;
 
