@@ -18,7 +18,8 @@ export function cardKey(card: CardData, i: number): string {
 /**
  * One playing card, drawn in CSS and text only (docs/design/ui-foundation.md, "Card"): vellum stock,
  * the suit in the top-left and bottom-right corners, the rank large in the centre. Wizards have a
- * gilt ring and Jesters a crimson one, each labelled in Cinzel (the label drops on small cards).
+ * gilt ring and Jesters a plain azure one, each labelled in Cinzel (the label drops on small cards). The
+ * Jester's letter is E, not J, so it cannot be mistaken for a Jack.
  */
 export function Card({ card, size = 'normal' }: { card: CardData; size?: 'normal' | 'small' }) {
   const red = card.suit === 'hearts' || card.suit === 'diamonds';
@@ -30,10 +31,11 @@ export function Card({ card, size = 'normal' }: { card: CardData; size?: 'normal
     centre = <span className="pc-rank">{RANKS[card.rank!] ?? card.rank}</span>;
   } else {
     const name = card.type === 'wizard' ? 'Wizard' : 'Jester';
-    corner = name[0];
+    const letter = card.type === 'wizard' ? 'W' : 'E';
+    corner = letter;
     centre = (
       <>
-        <span className="pc-special">{name[0]}</span>
+        <span className="pc-special">{letter}</span>
         <span className="pc-label">{name}</span>
       </>
     );

@@ -48,7 +48,7 @@ All tokens below are defined once in `client/src/styles/tokens.css`; component r
 - `--suit-clubs: #eef3ff` — near-white
 - `--suit-trump-indicator: #e2b53e` — gold border/glow when suit is trump
 
-These suit colours are for dark surfaces. Card faces are vellum, so faces use their own ink: `--card-face: #fbf6ea`, `--card-ink: #15120c` (spades, clubs) and `--card-red: #b3241c` (hearts, diamonds; 6.1:1 on vellum), with a thin inner rule `--card-rule`. Wizards have azure ink in a gilt ring with a gold glow (`--wizard-border`, `--wizard-ink: #1d4fa8`); Jesters crimson ink in a crimson ring (`--jester-border`, `--jester-ink: #b3241c`).
+These suit colours are for dark surfaces. Card faces are vellum, so faces use their own ink: `--card-face: #fbf6ea`, `--card-ink: #15120c` (spades, clubs) and `--card-red: #b3241c` (hearts, diamonds; 6.1:1 on vellum), with a thin inner rule `--card-rule`. Wizards have azure ink in a gilt ring with a gold glow (`--wizard-border`, `--wizard-ink: #1d4fa8`); Jesters the same azure ink in an azure ring with no gilt (`--jester-border`, `--jester-ink: #1d4fa8`), lettered E so they cannot be mistaken for a red Jack.
 
 **Text**
 
@@ -149,7 +149,7 @@ The most important component in the app.
 - Unplayable: `opacity: 0.35`, no hover, `cursor: not-allowed`.
 - Selected (just tapped, waiting for the server): `border: 2px solid var(--accent-gold)`, lifted. One tap plays a card; there is no confirm step.
 - Wizard card: gilt ring with a gold glow, azure ink, label WIZARD in Cinzel, a star (✦) in the top-right corner.
-- Jester card: crimson ring and ink, label JESTER in Cinzel, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
+- Jester card: azure ring and ink (the Wizard's ink, with a faint azure wash instead of the gilt ring and gold glow), a large E in Cinzel with E in the corners, label JESTER, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
 
 **Panels and modals**
 
