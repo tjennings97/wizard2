@@ -749,6 +749,9 @@ function statusLine(game: GameView, me: string, turnId: string | null): string {
       return 'Only two players are left. Waiting to hear whether the game goes on.';
     case 'playing': {
       const won = game.lastTrick && !(game.trick && game.trick.cards.length > 0) ? `${nameOf(game, game.lastTrick.winnerId, me)} won the trick. ` : '';
+      // One card left: the server plays it for them shortly (AUTO_PLAY_MS); you may tap yours first.
+      const last = game.seats.find((s) => s.userId === turnId)?.handCount === 1;
+      if (last) return won + (turnId === me ? 'Playing your last card… Tap it to play now.' : `Playing ${name(turnId)}'s last card…`);
       return won + (turnId === me ? 'Your turn: play a card.' : `Waiting for ${name(turnId)} to play.`);
     }
     default:

@@ -101,7 +101,7 @@ After all players have bid, tricks are played one at a time until all cards in h
 3. **Highest card of the lead suit** wins if no Wizard and no trump card was played.
 4. **Jester** never wins unless all cards played in the trick are Jesters, in which case the first Jester played wins.
 
-**Last card played automatically:** When it is a player's turn and they have one card left, there is no choice to make, so the server plays it for them after 1.5 seconds, even if they are disconnected. They may play it themselves first. In round 1 (one card each) every card is played this way after bidding, as is every player's card in each round's final trick.
+**Last card played automatically:** When it is a player's turn and they have one card left, there is no choice to make, so the server plays it for them after 1.5 seconds, even if they are disconnected. They may play it themselves first: the status line says "Playing your last card… Tap it to play now." (others see "Playing Sam's last card…"), and the card stays tappable. In round 1 (one card each) every card is played this way after bidding, as is every player's card in each round's final trick.
 
 **Trick winner leads next:** After each trick is resolved, the winner leads the next trick. The trick winner, winning card, and winning card type (Wizard / trump / suited / Jester) are recorded.
 
