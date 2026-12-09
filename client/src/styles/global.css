@@ -1495,6 +1495,14 @@ button.avatar-tile:disabled {
     0 0 0 3px var(--accent-gold),
     0 3px 8px rgb(0 0 0 / 0.35);
 }
+/* The card taking the trick in progress: a thinner gold ring, which moves when a later card takes
+   the lead (card_played.current_winner_id); .playing-card already eases box-shadow. The full ring is kept for
+   the won trick. */
+.trick-card.winning .playing-card {
+  box-shadow:
+    0 0 0 2px var(--accent-gold),
+    0 3px 8px rgb(0 0 0 / 0.35);
+}
 
 /* The key to the seat markers, under the table. */
 .table-key {

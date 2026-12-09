@@ -666,7 +666,13 @@ describe('trick play', () => {
 
     emit(p2, 'play_card', { card: card(S('hearts', 10)) });
     for (const c of [p1, p2, p3, t.sc[0]]) {
-      expect((await c.waitFor('card_played')).payload).toEqual({ player_id: ids[1], card: card(S('hearts', 10)), trick_number: 1 });
+      expect((await c.waitFor('card_played')).payload).toEqual({
+        player_id: ids[1],
+        card: card(S('hearts', 10)),
+        trick_number: 1,
+        current_winner_id: ids[1],
+        auto_played: false,
+      });
     }
     expect((await p3.waitFor('play_request')).payload).toMatchObject({
       player_id: ids[2],

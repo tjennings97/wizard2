@@ -53,6 +53,8 @@ export interface TrickState {
   cards: { userId: string; card: CardData }[];
   winnerUserId: string | null;
   winningCardType: WinningCardType | null;
+  /** Who is taking the trick with the cards played so far; the winner once it is complete. */
+  currentWinnerUserId: string | null;
 }
 
 export interface RoundPlayerSummary {

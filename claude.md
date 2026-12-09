@@ -129,6 +129,8 @@ Key schema notes:
 
 **No turn timers:** The game waits for each player to bid, play, or declare trump.
 
+**Last card played automatically:** A player whose turn it is with one card left has it played for them after 1.5 s (`AUTO_PLAY_MS`), even while away; `card_played` carries `auto_played: true`. Every `card_played` also carries `current_winner_id`, which the table highlights.
+
 **Game time limit:** A game lasts at most 3 hours. `game_time_warning` is broadcast at 2 h 45 min; at 3 hours the game is abandoned (`game_abandoned`, `reason: "time_limit"`) and recorded `incomplete` (`drop_reason = 'time_limit'`, no winner).
 
 **Session lifetime:** Sliding 24h idle timeout, 30-day hard cap (cookie lives 30 days; the database decides validity). In the last 24h before the cap, requests return `401 REAUTH_REQUIRED` unless the user is an active player in a game in progress; creating, joining, or starting a room returns it regardless (`requireSessionRunway`). Logout always works. The client shows the login screen on `REAUTH_REQUIRED`. Each login deletes the user's session rows that ended more than 24h ago (kept that long so a displaced device still gets `SESSION_INVALIDATED`). The socket layer must validate with `authenticateToken` on connect and on game actions so socket-only play keeps the session alive.

@@ -572,6 +572,8 @@ interface TableCard {
   pos: TablePos;
   seated: boolean;
   won: boolean;
+  /** Taking the trick in progress with the cards so far: a thinner gold ring that moves as the lead changes. */
+  winning: boolean;
   led: boolean;
 }
 
@@ -630,7 +632,7 @@ function TrickArea({
   // Without motion the won trick stays, highlighted, until the next card is played.
   const resting = !moving && !current ? game.lastTrick : null;
   const cards: TableCard[] = [];
-  const add = (list: PlayEntry[], round: number, trick: number, winnerId: string | null) =>
+  const add = (list: PlayEntry[], round: number, trick: number, winnerId: string | null, winningId: string | null = null) =>
     list.forEach((entry, i) => {
       const seated = positions.get(entry.player_id);
       cards.push({
@@ -639,12 +641,13 @@ function TrickArea({
         pos: seated ?? vacatedPos(list, i, positions),
         seated: !!seated,
         won: entry.player_id === winnerId,
+        winning: entry.player_id === winningId,
         led: i === 0,
       });
     });
   const sweeping = held && !(current && held.roundNumber === game.roundNumber && current.trickNumber === held.trickNumber) ? held : null;
   if (sweeping) add(sweeping.cards, sweeping.roundNumber, sweeping.trickNumber, sweeping.winnerId);
-  if (current) add(current.cards, game.roundNumber, current.trickNumber, null);
+  if (current) add(current.cards, game.roundNumber, current.trickNumber, null, current.winnerSoFar);
   if (resting) add(resting.cards, resting.roundNumber, resting.trickNumber, resting.winnerId);
   if (cards.length === 0) return null;
   return (
@@ -673,7 +676,7 @@ function TrickCard({ card, z, game, me, handRects }: { card: TableCard; z: numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const { entry } = card;
-  const cls = ['trick-card', card.won && 'won', !card.seated && 'gone'].filter(Boolean).join(' ');
+  const cls = ['trick-card', card.won && 'won', card.winning && 'winning', !card.seated && 'gone'].filter(Boolean).join(' ');
   return (
     <li ref={ref} className={cls} style={{ ...card.pos, zIndex: z }} data-trick={card.key.replace(/-\d+$/, '')}>
       <Card card={entry.card} size="small" />
@@ -687,6 +690,7 @@ function TrickCard({ card, z, game, me, handRects }: { card: TableCard; z: numbe
         played by {nameOf(game, entry.player_id, me)}
         {card.led ? ', led' : ''}
         {card.won ? ', won the trick' : ''}
+        {card.winning ? ', taking the trick so far' : ''}
       </span>
     </li>
   );
@@ -745,6 +749,9 @@ function statusLine(game: GameView, me: string, turnId: string | null): string {
       return 'Only two players are left. Waiting to hear whether the game goes on.';
     case 'playing': {
       const won = game.lastTrick && !(game.trick && game.trick.cards.length > 0) ? `${nameOf(game, game.lastTrick.winnerId, me)} won the trick. ` : '';
+      // One card left: the server plays it for them shortly (AUTO_PLAY_MS); you may tap yours first.
+      const last = game.seats.find((s) => s.userId === turnId)?.handCount === 1;
+      if (last) return won + (turnId === me ? 'Playing your last card… Tap it to play now.' : `Playing ${name(turnId)}'s last card…`);
       return won + (turnId === me ? 'Your turn: play a card.' : `Waiting for ${name(turnId)} to play.`);
     }
     default:

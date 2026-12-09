@@ -83,6 +83,16 @@ export class Trick {
     this.played.push({ playerId, card });
   }
 
+  /**
+   * Who would take the trick if it ended now: the ruleset's resolution of the cards played so far
+   * (the winner once resolved), or null before the first card.
+   */
+  currentWinner(trump: Suit | null): string | null {
+    if (this.result) return this.result.winnerId;
+    if (this.played.length === 0) return null;
+    return this.played[this.ruleset.resolveTrick(this.played, trump).winnerIndex].playerId;
+  }
+
   /** Determines the winner per the ruleset and returns their player ID. */
   resolve(trump: Suit | null): string {
     if (this.played.length === 0) {

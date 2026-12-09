@@ -54,6 +54,8 @@ Sequence (total \~550ms, first three run in parallel):
 
 Every card, yours included, travels on receipt of `card_played` (rule 1: nothing optimistic). Your card starts from where it lay in your hand, already lifted by the two-tap selection (step 1); another player's starts from their seat. A card whose player has left the table has nowhere to come from, so it only settles in place (fade and scale in).
 
+**Winning so far.** The card that `current_winner_id` names carries a thin gold ring (`box-shadow: 0 0 0 2px var(--accent-gold)`, eased over `--duration-fast` as for any card's shadow). When a later card takes the lead, the ring moves to it as that card lands. The won trick keeps its full 3px ring (`trick_complete`). An auto-played last card (`auto_played: true`) travels like any other.
+
 ---
 
 ### `invalid_play_error` (unicast, your turn only)

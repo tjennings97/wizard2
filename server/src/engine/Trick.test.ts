@@ -201,3 +201,31 @@ describe('Trick bookkeeping', () => {
     });
   });
 });
+
+describe('Trick.currentWinner', () => {
+  it('is null before the first card', () => {
+    expect(new Trick(1, 'a').currentWinner('hearts')).toBeNull();
+  });
+
+  it('follows the cards played so far, by the same priority as resolve', () => {
+    const t = new Trick(1, 'a');
+    t.playCard('a', S('hearts', 10));
+    expect(t.currentWinner('spades')).toBe('a');
+    t.playCard('b', S('hearts', 12)); // higher of the led suit
+    expect(t.currentWinner('spades')).toBe('b');
+    t.playCard('c', S('spades', 2)); // any trump beats the led suit
+    expect(t.currentWinner('spades')).toBe('c');
+    t.playCard('d', W()); // the first Wizard beats everything
+    expect(t.currentWinner('spades')).toBe('d');
+  });
+
+  it('is the first Jester while only Jesters have been played', () => {
+    expect(trickOf(['a', J()], ['b', J()]).currentWinner(null)).toBe('a');
+  });
+
+  it('is the winner once the trick is resolved', () => {
+    const t = trickOf(['a', S('clubs', 3)], ['b', S('clubs', 9)]);
+    t.resolve(null);
+    expect(t.currentWinner(null)).toBe('b');
+  });
+});
