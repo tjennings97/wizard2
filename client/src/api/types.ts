@@ -152,7 +152,14 @@ export interface GameStateView {
   currentTurnUserId: string | null;
   players: PlayerStateView[];
   /** Tricks of the current round in play order; the last may be in progress (winnerUserId null). */
-  tricksSoFar: { trickNumber: number; leaderUserId: string; cards: { userId: string; card: Card }[]; winnerUserId: string | null }[];
+  tricksSoFar: {
+    trickNumber: number;
+    leaderUserId: string;
+    cards: { userId: string; card: Card }[];
+    winnerUserId: string | null;
+    /** Who is taking the trick so far (the winner once complete). Older servers omit it. */
+    currentWinnerUserId?: string | null;
+  }[];
   /** Scored rounds, oldest first. */
   roundHistory: { roundNumber: number; players: { userId: string; bid: number; tricksWon: number; scoreDelta: number }[] }[];
   /** Players who left, in the order they left (kept so scoreboards can still name them). */

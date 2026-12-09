@@ -407,6 +407,7 @@ describe('Game.toGameState', () => {
         cards: [{ userId: 'b', card: { suit: 'hearts', rank: 10, type: 'suited' } }],
         winnerUserId: null,
         winningCardType: null,
+        currentWinnerUserId: 'b',
       },
     ]);
   });

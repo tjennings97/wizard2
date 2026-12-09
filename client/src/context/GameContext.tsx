@@ -62,6 +62,8 @@ export interface TrickView {
   /** Who leads (plays first). */
   leaderId: string;
   cards: PlayEntry[];
+  /** Who is taking the trick with the cards so far (card_played.current_winner_id); null before the first card. */
+  winnerSoFar: string | null;
 }
 
 /** One scored round, for the round summary and the full scoreboard. */
@@ -164,7 +166,7 @@ type Action =
   | { type: 'bid_placed'; seq: number; userId: string; playerId: string; bid: number }
   | { type: 'all_bids_placed'; seq: number; bids: BidEntry[] }
   | { type: 'play_request'; seq: number; trickNumber: number; legalCards: Card[] }
-  | { type: 'card_played'; seq: number; userId: string; playerId: string; card: Card; trickNumber: number }
+  | { type: 'card_played'; seq: number; userId: string; playerId: string; card: Card; trickNumber: number; currentWinnerId?: string | null }
   | { type: 'trick_complete'; seq: number; winnerId: string; cards: PlayEntry[]; trickNumber: number }
   | { type: 'round_complete'; seq: number; roundNumber: number; scores: RoundScoreEntry[]; totals: ScoreEntry[] }
   | { type: 'game_over'; seq: number; status: 'complete' | 'incomplete'; finalScores: ScoreEntry[]; winnerIds: string[]; closesAt: string }
@@ -231,7 +233,12 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
   const open = view.tricksSoFar.at(-1);
   const trick =
     view.phase === 'trick' && open && open.winnerUserId === null
-      ? { trickNumber: open.trickNumber, leaderId: open.leaderUserId, cards: open.cards.map((c) => ({ player_id: c.userId, card: c.card })) }
+      ? {
+          trickNumber: open.trickNumber,
+          leaderId: open.leaderUserId,
+          cards: open.cards.map((c) => ({ player_id: c.userId, card: c.card })),
+          winnerSoFar: open.currentWinnerUserId ?? null,
+        }
       : null;
   const seats = [...view.players]
     .sort((a, b) => a.seatOrder - b.seatOrder)
@@ -453,14 +460,14 @@ function reducer(state: State, action: Action): State {
         bidRequest: null,
         seats: next.seats.map((s) => ({ ...s, bid: bids.get(s.userId) ?? s.bid })),
         // The first bidder (left of the dealer) leads the first trick.
-        trick: { trickNumber: 1, leaderId: action.bids[0]?.player_id ?? '', cards: [] },
+        trick: { trickNumber: 1, leaderId: action.bids[0]?.player_id ?? '', cards: [], winnerSoFar: null },
       };
     }
     case 'play_request':
       return { ...next, stage: 'playing', playRequest: { legalCards: action.legalCards } };
     case 'card_played': {
       const mine = action.playerId === action.userId;
-      const trick = next.trick ?? { trickNumber: action.trickNumber, leaderId: action.playerId, cards: [] };
+      const trick = next.trick ?? { trickNumber: action.trickNumber, leaderId: action.playerId, cards: [], winnerSoFar: null };
       let hand = next.hand;
       if (mine && hand) {
         const i = hand.findIndex((c) => sameCard(c, action.card));
@@ -470,7 +477,12 @@ function reducer(state: State, action: Action): State {
         ...next,
         hand,
         seats: next.seats.map((s) => (s.userId === action.playerId ? { ...s, handCount: Math.max(0, s.handCount - 1) } : s)),
-        trick: { ...trick, cards: [...trick.cards, { player_id: action.playerId, card: action.card }] },
+        trick: {
+          ...trick,
+          cards: [...trick.cards, { player_id: action.playerId, card: action.card }],
+          // Older servers omit it: no highlight rather than a wrong one.
+          winnerSoFar: action.currentWinnerId ?? null,
+        },
         lastTrick: null,
         playRequest: mine ? null : next.playRequest,
         error: mine ? null : next.error,
@@ -482,7 +494,7 @@ function reducer(state: State, action: Action): State {
         ...next,
         seats: next.seats.map((s) => (s.userId === action.winnerId ? { ...s, tricksWon: s.tricksWon + 1 } : s)),
         lastTrick: { winnerId: action.winnerId, cards: action.cards, roundNumber: next.roundNumber, trickNumber: action.trickNumber },
-        trick: more ? { trickNumber: action.trickNumber + 1, leaderId: action.winnerId, cards: [] } : null,
+        trick: more ? { trickNumber: action.trickNumber + 1, leaderId: action.winnerId, cards: [], winnerSoFar: null } : null,
       };
     }
     case 'round_complete': {
@@ -650,7 +662,7 @@ type Payloads = {
   bid_placed: { player_id: string; bid: number };
   all_bids_placed: { bids: BidEntry[] };
   play_request: { player_id: string; trick_number: number; trick_so_far: PlayEntry[]; legal_cards: Card[] };
-  card_played: { player_id: string; card: Card; trick_number: number };
+  card_played: { player_id: string; card: Card; trick_number: number; current_winner_id?: string | null; auto_played?: boolean };
   trick_complete: { winner_id: string; cards_played: PlayEntry[]; trick_number: number };
   round_complete: { round_number: number; scores_this_round: RoundScoreEntry[]; cumulative_scores: ScoreEntry[] };
   game_over: { status?: 'complete' | 'incomplete'; final_scores: ScoreEntry[]; winner_ids: string[]; closes_at: string };
@@ -738,7 +750,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     on('play_request', (p, seq) => dispatch({ type: 'play_request', seq, trickNumber: p.trick_number, legalCards: p.legal_cards }));
     on(
       'card_played',
-      (p, seq) => dispatch({ type: 'card_played', seq, userId, playerId: p.player_id, card: p.card, trickNumber: p.trick_number }),
+      (p, seq) =>
+        dispatch({ type: 'card_played', seq, userId, playerId: p.player_id, card: p.card, trickNumber: p.trick_number, currentWinnerId: p.current_winner_id }),
       B,
     );
     on(

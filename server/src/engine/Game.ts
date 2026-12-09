@@ -426,6 +426,7 @@ export class Game {
           cards: d.cards.map((c) => ({ userId: c.playerId, card: c.card })),
           winnerUserId: d.winnerId,
           winningCardType: d.winningCardType,
+          currentWinnerUserId: t.currentWinner(round!.trumpSuit),
         };
       }),
       roundHistory: this.history.map((r) => ({ ...r, players: r.players.map((p) => ({ ...p })) })),

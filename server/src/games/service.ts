@@ -101,6 +101,12 @@ export const IDEMPOTENCY_WINDOW_MS = 60 * 1000;
 /** How long the last two players have to answer continue_or_end_request. No answer counts as end. */
 export const CONTINUE_DECISION_MS = 60 * 1000;
 
+/**
+ * A player whose turn it is with one card left has it played for them after this long: long
+ * enough to see whose turn it is, short enough that the table does not wait.
+ */
+export const AUTO_PLAY_MS = 1500;
+
 /** A game lasts at most this long from game_started. */
 export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 
@@ -169,6 +175,8 @@ class LiveGame {
   /** The continue_or_end_request payload while a decision is pending; re-sent after state_snapshot. */
   continueRequest: unknown = null;
   warningTimer: NodeJS.Timeout | null = null;
+  /** Plays the current player's last card for them (scheduleAutoPlay); null when none is due. */
+  autoPlayTimer: NodeJS.Timeout | null = null;
   limitTimer: NodeJS.Timeout | null = null;
 
   constructor(readonly game: Game) {}
@@ -195,6 +203,8 @@ export interface GameServiceOptions {
   /** The game time limit, and how long before it the warning goes out. Tests shorten them. */
   timeLimitMs?: number;
   timeWarningLeadMs?: number;
+  /** How long a player with one card left waits before it is played for them. Tests shorten it. */
+  autoPlayMs?: number;
 }
 
 /** Who caused an action, for log lines. Null for server-initiated work. */
@@ -231,6 +241,7 @@ export class GameService {
   readonly continueDecisionMs: number;
   readonly timeLimitMs: number;
   readonly timeWarningLeadMs: number;
+  readonly autoPlayMs: number;
 
   constructor(private readonly options: GameServiceOptions = {}) {
     this.countdownMs = options.countdownMs ?? COMPLETING_COUNTDOWN_MS;
@@ -238,6 +249,7 @@ export class GameService {
     this.continueDecisionMs = options.continueDecisionMs ?? CONTINUE_DECISION_MS;
     this.timeLimitMs = options.timeLimitMs ?? GAME_TIME_LIMIT_MS;
     this.timeWarningLeadMs = options.timeWarningLeadMs ?? GAME_TIME_WARNING_LEAD_MS;
+    this.autoPlayMs = options.autoPlayMs ?? AUTO_PLAY_MS;
   }
 
   /** The socket layer is created after the service, so it is set late. */
@@ -616,100 +628,146 @@ export class GameService {
         out.push(this.bidRequest(game));
       }
       await this.publish(live, ctx, out);
+      this.scheduleAutoPlay(live);
     }));
   }
 
   async playCard(roomId: string, ctx: ActionContext & { userId: string }, card: unknown, idempotencyKey?: unknown): Promise<void> {
+    const live = this.liveFor(roomId, ctx.userId);
+    await this.run(live, ctx, () => this.once(live, ctx.userId, idempotencyKey, () => this.applyPlay(live, ctx, card, false)));
+  }
+
+  /**
+   * A card leaving a hand: the player's own play_card, or the last card played for them
+   * (scheduleAutoPlay, `autoPlayed`). Runs in the game's queue. card_played carries who is taking
+   * the trick so far; then trick_complete, the round's end or the next play_request.
+   */
+  private async applyPlay(live: LiveGame, ctx: ActionContext & { userId: string }, card: unknown, autoPlayed: boolean): Promise<void> {
     const { userId } = ctx;
-    const live = this.liveFor(roomId, userId);
-    await this.run(live, ctx, () => this.once(live, userId, idempotencyKey, async () => {
-      const game = live.game;
-      const round = game.currentRound;
-      // Context for the log, as it stood before the card left the hand.
-      const trick = game.phase === 'trick' ? round?.currentTrick ?? null : null;
-      const before = round && trick
-        ? {
-            playPosition: trick.size + 1,
-            handBeforePlay: game.getPlayer(userId).hand.map((c) => c.toData()),
-            cardsPlayedInTrick: logEntries(trick),
-            tricksWonPerPlayer: tricksWonPerPlayer(game),
-            bidsThisRound: Object.fromEntries(round.bidOrder.map((id) => [id, round.getBid(id)])),
-          }
-        : null;
+    const game = live.game;
+    const round = game.currentRound;
+    // Context for the log, as it stood before the card left the hand.
+    const trick = game.phase === 'trick' ? round?.currentTrick ?? null : null;
+    const before = round && trick
+      ? {
+          playPosition: trick.size + 1,
+          handBeforePlay: game.getPlayer(userId).hand.map((c) => c.toData()),
+          cardsPlayedInTrick: logEntries(trick),
+          tricksWonPerPlayer: tricksWonPerPlayer(game),
+          bidsThisRound: Object.fromEntries(round.bidOrder.map((id) => [id, round.getBid(id)])),
+        }
+      : null;
 
-      let played: CardPlayed;
-      try {
-        played = game.playCard(userId, toCardData(card));
-      } catch (err) {
-        if (!(err instanceof EngineError)) throw err;
-        await this.publish(live, ctx, [
-          { to: 'user', userId, event: 'invalid_play_error', payload: invalidPlayPayload(game, userId, err.code, err.message) },
-        ]);
-        return;
-      }
+    let played: CardPlayed;
+    try {
+      played = game.playCard(userId, toCardData(card));
+    } catch (err) {
+      if (!(err instanceof EngineError)) throw err;
+      await this.publish(live, ctx, [
+        { to: 'user', userId, event: 'invalid_play_error', payload: invalidPlayPayload(game, userId, err.code, err.message) },
+      ]);
+      return;
+    }
 
-      // The round the card was played in (still current: the next one is dealt below).
-      const r = game.currentRound!;
-      const playedTrick = r.tricks[played.trickNumber - 1];
-      const roundNumber = r.roundNumber;
-      const trickNumber = played.trickNumber;
-      const out: Outbound[] = [
-        {
-          to: 'room',
-          event: 'card_played',
-          payload: { player_id: userId, card: played.card.toData(), trick_number: trickNumber },
-          log: {
-            eventType: 'card_played',
-            actorUserId: userId,
+    // The round the card was played in (still current: the next one is dealt below).
+    const r = game.currentRound!;
+    const playedTrick = r.tricks[played.trickNumber - 1];
+    const roundNumber = r.roundNumber;
+    const trickNumber = played.trickNumber;
+    const out: Outbound[] = [
+      {
+        to: 'room',
+        event: 'card_played',
+        payload: {
+          player_id: userId,
+          card: played.card.toData(),
+          trick_number: trickNumber,
+          current_winner_id: playedTrick.currentWinner(r.trumpSuit),
+          auto_played: autoPlayed,
+        },
+        log: {
+          eventType: 'card_played',
+          actorUserId: userId,
+          roundNumber,
+          trickNumber,
+          context: {
+            playerId: userId,
+            card: played.card.toData(),
+            autoPlayed,
+            ...before,
+            ledSuit: playedTrick.ledSuit,
+            trumpSuit: r.trumpSuit,
             roundNumber,
             trickNumber,
-            context: {
-              playerId: userId,
-              card: played.card.toData(),
-              ...before,
-              ledSuit: playedTrick.ledSuit,
-              trumpSuit: r.trumpSuit,
-              roundNumber,
-              trickNumber,
-            },
           },
         },
-      ];
-      const tc = played.trickCompleted;
-      if (tc) {
-        out.push({
-          to: 'room',
-          event: 'trick_complete',
-          payload: { winner_id: tc.winnerId, cards_played: playEntries(playedTrick), trick_number: tc.trickNumber },
-          log: {
-            eventType: 'trick_completed',
-            actorUserId: null,
-            roundNumber,
+      },
+    ];
+    const tc = played.trickCompleted;
+    if (tc) {
+      out.push({
+        to: 'room',
+        event: 'trick_complete',
+        payload: { winner_id: tc.winnerId, cards_played: playEntries(playedTrick), trick_number: tc.trickNumber },
+        log: {
+          eventType: 'trick_completed',
+          actorUserId: null,
+          roundNumber,
+          trickNumber,
+          context: {
             trickNumber,
-            context: {
-              trickNumber,
-              roundNumber,
-              winnerUserId: tc.winnerId,
-              winningCard: tc.winningCard.toData(),
-              winningCardType: tc.winningCardType,
-              allCardsPlayed: logEntries(playedTrick),
-              tricksWonPerPlayer: tricksWonPerPlayer(game),
-            },
+            roundNumber,
+            winnerUserId: tc.winnerId,
+            winningCard: tc.winningCard.toData(),
+            winningCardType: tc.winningCardType,
+            allCardsPlayed: logEntries(playedTrick),
+            tricksWonPerPlayer: tricksWonPerPlayer(game),
           },
-        });
-      }
+        },
+      });
+    }
 
-      let closesAt: Date | null = null;
-      if (played.roundCompleted) {
-        const end = await this.endRound(live, ctx, played.roundCompleted);
-        out.push(...end.out);
-        closesAt = end.closesAt;
-      } else {
-        out.push(this.playRequest(game));
-      }
-      await this.publish(live, ctx, out);
-      if (closesAt) this.finished(live, ctx, closesAt);
-    }));
+    let closesAt: Date | null = null;
+    if (played.roundCompleted) {
+      const end = await this.endRound(live, ctx, played.roundCompleted);
+      out.push(...end.out);
+      closesAt = end.closesAt;
+    } else {
+      out.push(this.playRequest(game));
+    }
+    await this.publish(live, ctx, out);
+    if (closesAt) this.finished(live, ctx, closesAt);
+    this.scheduleAutoPlay(live);
+  }
+
+  /**
+   * If the player to play has one card left, play it for them after autoPlayMs: there is no
+   * choice to make, and the table should not wait on it (even while they are away). A play of
+   * their own in the meantime wins; the timer then finds the turn has moved on and does nothing.
+   */
+  private scheduleAutoPlay(live: LiveGame): void {
+    if (live.autoPlayTimer) clearTimeout(live.autoPlayTimer);
+    live.autoPlayTimer = null;
+    const game = live.game;
+    const userId = game.phase === 'trick' && !live.ended ? game.currentTurnId : null;
+    if (!userId || game.getPlayer(userId).hand.length !== 1) return;
+    const round = game.currentRoundNumber;
+    const trick = game.currentRound!.currentTrick!.trickNumber;
+    const timer = setTimeout(() => {
+      if (live.autoPlayTimer !== timer) return;
+      live.autoPlayTimer = null;
+      this.runTimer(live, 'auto-play', async () => {
+        const g = live.game;
+        // Still the same turn: nothing has been played, quit or re-dealt since.
+        if (live.ended || g.phase !== 'trick' || g.currentTurnId !== userId || g.currentRoundNumber !== round) return;
+        if (g.currentRound!.currentTrick!.trickNumber !== trick) return;
+        const hand = g.getPlayer(userId).hand;
+        if (hand.length !== 1) return;
+        await this.applyPlay(live, { userId, traceId: null }, hand[0].toData(), true);
+      });
+    }, this.autoPlayMs);
+    timer.unref();
+    live.autoPlayTimer = timer;
   }
 
   /** Drops the room's game from memory once its room has closed. */
@@ -1056,8 +1114,10 @@ export class GameService {
     this.clearContinueTimer(live);
     if (live.warningTimer) clearTimeout(live.warningTimer);
     if (live.limitTimer) clearTimeout(live.limitTimer);
+    if (live.autoPlayTimer) clearTimeout(live.autoPlayTimer);
     live.warningTimer = null;
     live.limitTimer = null;
+    live.autoPlayTimer = null;
   }
 
   /** Runs a timer's work in the game's queue, unless the game has been forgotten meanwhile. */

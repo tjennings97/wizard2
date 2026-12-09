@@ -6,7 +6,7 @@
  */
 import { Card, Deck, Game, Player, type DeckFactory } from '../engine';
 import * as queries from './queries';
-import { GameService, type GameLifecycle } from './service';
+import { AUTO_PLAY_MS, GameService, type GameLifecycle, type GameServiceOptions } from './service';
 import { DEFAULT_AVATAR } from '../shared/avatar';
 
 jest.mock('../logger', () => {
@@ -46,10 +46,10 @@ interface Sent {
   seq: number;
 }
 
-function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1) {
+function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1, options: GameServiceOptions = {}) {
   const sent: Sent[] = [];
   const inRoom = new Set(ids);
-  const service = new GameService({ deckFactory });
+  const service = new GameService({ deckFactory, ...options });
   service.setNotifier({
     deliverToRoom: (_roomId, event, payload, seq) => sent.push({ to: 'room', event, payload, seq }),
     deliverToUser: (_roomId, userId, event, payload, seq) => sent.push({ to: userId, event, payload, seq }),
@@ -243,7 +243,8 @@ describe('the 3-hour game time limit', () => {
     },
   };
   it.each(Object.keys(reach))('abandons from the %s phase', async (phase) => {
-    const t = setup();
+    // Round 1 deals one card each: keep auto-play from finishing the game before the limit.
+    const t = setup(undefined, 1, { autoPlayMs: 24 * 60 * MIN });
     await t.service.launch(t.game, t.game.startRound());
     await reach[phase](t);
     expect(t.game.phase).toBe(phase);
@@ -319,5 +320,63 @@ describe('playerView (bug report snapshots)', () => {
     await t.service.userLeft('r1', 'd', 'voluntary', { user_id: 'd', role: 'player', reason: 'voluntary' });
     expect(t.service.playerView('r1', 'd')).toBeNull();
     expect(t.service.playerView('other-room', 'a')).toBeNull();
+  });
+});
+
+describe('playing the last card automatically', () => {
+  // Round 1 deals one card each. Bidding starts at b (left of dealer a), so b leads.
+  const bidAll = async (t: ReturnType<typeof setup>) => {
+    for (const id of ['b', 'c', 'a']) await t.service.placeBid('r1', t.ctx(id), 0);
+  };
+
+  it(`plays a lone card for the player after ${AUTO_PLAY_MS} ms, flagged auto_played, with the current winner`, async () => {
+    const t = setup();
+    await t.service.launch(t.game, t.game.startRound());
+    await bidAll(t);
+    await jest.advanceTimersByTimeAsync(AUTO_PLAY_MS - 1);
+    expect(t.room('card_played')).toHaveLength(0);
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(t.room('card_played').map((e) => e.payload)).toEqual([
+      { player_id: 'b', card: S('hearts', 5).toData(), trick_number: 1, current_winner_id: 'b', auto_played: true },
+    ]);
+
+    // Each following player with one card is played for in turn, and the round and game end.
+    await jest.advanceTimersByTimeAsync(2 * AUTO_PLAY_MS);
+    expect(t.room('card_played').map((e) => [e.payload.player_id, e.payload.auto_played])).toEqual([
+      ['b', true],
+      ['c', true],
+      ['a', true],
+    ]);
+    expect(t.room('trick_complete')).toHaveLength(1);
+    expect(t.room('game_over')).toHaveLength(1);
+  });
+
+  it('lets the player play it first; the timer then does nothing', async () => {
+    const t = setup();
+    await t.service.launch(t.game, t.game.startRound());
+    await bidAll(t);
+    await jest.advanceTimersByTimeAsync(AUTO_PLAY_MS / 2);
+    await t.service.playCard('r1', t.ctx('b'), S('hearts', 5).toData());
+
+    await jest.advanceTimersByTimeAsync(AUTO_PLAY_MS / 2);
+    expect(t.room('card_played').map((e) => [e.payload.player_id, e.payload.auto_played])).toEqual([['b', false]]);
+    expect(t.sent.filter((e) => e.event === 'invalid_play_error')).toHaveLength(0);
+    // c's timer started when b played.
+    await jest.advanceTimersByTimeAsync(AUTO_PLAY_MS / 2);
+    expect(t.room('card_played').map((e) => e.payload.player_id)).toEqual(['b', 'c']);
+  });
+
+  it('does not play for a player with more than one card', async () => {
+    const t = setup(undefined, 2);
+    await t.service.launch(t.game, t.game.startRound());
+    await bidAll(t);
+    await jest.advanceTimersByTimeAsync(10 * AUTO_PLAY_MS); // round 1 plays itself out
+    expect(t.room('round_complete')).toHaveLength(1);
+    // Round 2: two cards each, so nothing is played until someone plays.
+    const before = t.room('card_played').length;
+    for (const id of ['c', 'a', 'b']) await t.service.placeBid('r1', t.ctx(id), 0);
+    await jest.advanceTimersByTimeAsync(10 * AUTO_PLAY_MS);
+    expect(t.room('card_played')).toHaveLength(before);
   });
 });

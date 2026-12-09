@@ -280,7 +280,8 @@ Avatar configuration is stored as `avatar_config` (four catalog slugs, see the `
       "trickNumber": 1,
       "cards": [{ "userId": "uuid", "card": { "suit": "spades", "rank": 7, "type": "suited" } }],
       "winnerUserId": "uuid",
-      "winningCardType": "suited"
+      "winningCardType": "suited",
+      "currentWinnerUserId": "uuid"
     }
   ],
   "scores": { "uuid": 85 },
@@ -359,6 +360,7 @@ Where the broadcast name differs from the `event_type`: `trump_revealed` after a
 {
   "playerId": "uuid",
   "card": { "suit": "hearts", "rank": 10, "type": "suited" },
+  "autoPlayed": false,
   "playPosition": 3,
   "handBeforePlay": [ ],
   "ledSuit": "hearts",
@@ -370,6 +372,8 @@ Where the broadcast name differs from the `event_type`: `trump_revealed` after a
   "trickNumber": 2
 }
 ```
+
+`autoPlayed` is `true` when the server played the player's last card for them (`AUTO_PLAY_MS` after their turn began). Such a play was not the player's choice, so leave it out of anything learned from decisions.
 
 **trump\_declared**
 
