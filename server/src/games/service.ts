@@ -4,6 +4,7 @@ import {
   EngineError,
   Game,
   Player,
+  type AvatarConfig,
   type CardData,
   type CardPlayed,
   type DeckFactory,
@@ -113,12 +114,21 @@ export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 /** game_time_warning goes out this long before the limit. */
 export const GAME_TIME_WARNING_LEAD_MS = 15 * 60 * 1000;
 
+/** A spectator of a live game, as state_snapshot lists them. */
+export interface SpectatorEntry {
+  userId: string;
+  displayName: string;
+  avatarConfig: AvatarConfig;
+}
+
 /**
  * The view sent in state_snapshot: the engine's filtered view, with each player's reconnectDeadline
- * (ISO-8601) while their seat is held after a dropped connection, null otherwise.
+ * (ISO-8601) while their seat is held after a dropped connection, null otherwise, and who is
+ * watching.
  */
 export type SnapshotView = Omit<GameStateView, 'players'> & {
   players: (GameStateView['players'][number] & { reconnectDeadline: string | null })[];
+  spectators: SpectatorEntry[];
 };
 
 /** A reconnect that missed more events than this gets the state_snapshot without the replay. */
@@ -175,6 +185,12 @@ class LiveGame {
   /** The continue_or_end_request payload while a decision is pending; re-sent after state_snapshot. */
   continueRequest: unknown = null;
   warningTimer: NodeJS.Timeout | null = null;
+  /**
+   * Who is watching, in the order they arrived: seeded from the room at launch, then kept in step
+   * with the user_joined / user_left broadcasts (in the game's queue), so state_snapshot agrees with
+   * the event sequence it is numbered in.
+   */
+  readonly spectators = new Map<string, SpectatorEntry>();
   /** Plays the current player's last card for them (scheduleAutoPlay); null when none is due. */
   autoPlayTimer: NodeJS.Timeout | null = null;
   limitTimer: NodeJS.Timeout | null = null;
@@ -205,6 +221,17 @@ export interface GameServiceOptions {
   timeWarningLeadMs?: number;
   /** How long a player with one card left waits before it is played for them. Tests shorten it. */
   autoPlayMs?: number;
+}
+
+/** The user_joined broadcast (RealtimeService.userEnteredRoom). */
+export interface UserJoinedPayload {
+  user_id: string;
+  display_name: string;
+  avatar_config: AvatarConfig;
+  role: 'player' | 'spectator';
+  seat_index: number | null;
+  player_count: number;
+  spectator_count: number;
 }
 
 /** Who caused an action, for log lines. Null for server-initiated work. */
@@ -290,8 +317,9 @@ export class GameService {
    * disconnected (player_disconnected and the seat hold), so a game never waits forever on someone
    * who never shows up.
    */
-  async launch(game: Game, started: RoundStarted, ctx: ActionContext = SERVER_CONTEXT): Promise<void> {
+  async launch(game: Game, started: RoundStarted, ctx: ActionContext = SERVER_CONTEXT, spectators: SpectatorEntry[] = []): Promise<void> {
     const live = new LiveGame(game);
+    for (const s of spectators) live.spectators.set(s.userId, { ...s });
     this.byRoom.set(game.roomId, live);
     gamesStartedTotal.inc();
     this.armTimeLimit(live);
@@ -302,7 +330,7 @@ export class GameService {
       };
       const announce: Outbound[] = [
         { to: 'room', event: 'game_starting', payload: gameStartingPayload(game), log: { eventType: 'game_starting', actorUserId: null, context, roundNumber: 0 } },
-        { to: 'room', event: 'game_started', payload: gameStartedPayload(game), log: { eventType: 'game_started', actorUserId: null, context, roundNumber: 0 } },
+        { to: 'room', event: 'game_started', payload: gameStartedPayload(game, [...live.spectators.values()]), log: { eventType: 'game_started', actorUserId: null, context, roundNumber: 0 } },
       ];
       const absent = game.activePlayers
         .filter((p) => !this.notifier.isInRoom(game.roomId, p.id))
@@ -385,11 +413,16 @@ export class GameService {
    * Broadcasts user_joined (a spectator joining) as part of the game's sequence, so it is numbered
    * and logged like any other. Returns false if the room has no live game.
    */
-  async publishRoomEvent(roomId: string, event: 'user_joined', actorUserId: string, payload: unknown): Promise<boolean> {
+  async publishRoomEvent(roomId: string, event: 'user_joined', actorUserId: string, payload: UserJoinedPayload): Promise<boolean> {
     const live = this.byRoom.get(roomId);
     if (!live) return false;
     const ctx: ActionContext = { userId: actorUserId, traceId: null };
-    await this.run(live, ctx, () => this.publish(live, ctx, [{ to: 'room', event, payload, log: { eventType: event, actorUserId } }]));
+    await this.run(live, ctx, () => {
+      if (payload.role === 'spectator') {
+        live.spectators.set(payload.user_id, { userId: payload.user_id, displayName: payload.display_name, avatarConfig: payload.avatar_config });
+      }
+      return this.publish(live, ctx, [{ to: 'room', event, payload, log: { eventType: event, actorUserId } }]);
+    });
     return true;
   }
 
@@ -408,6 +441,7 @@ export class GameService {
     const ctx: ActionContext = { userId, traceId: null };
     await this.run(live, ctx, async () => {
       this.clearSeatHold(live, userId);
+      live.spectators.delete(userId);
       const game = live.game;
       const out: Outbound[] = [{ to: 'room', event: 'user_left', payload, log: { eventType: 'user_left', actorUserId: userId } }];
       if (live.ended || !game.activePlayers.some((p) => p.id === userId)) {
@@ -1229,6 +1263,7 @@ export class GameService {
     return {
       ...view,
       players: view.players.map((p) => ({ ...p, reconnectDeadline: live.away.get(p.userId)?.deadline.toISOString() ?? null })),
+      spectators: [...live.spectators.values()].map((s) => ({ ...s })),
     };
   }
 

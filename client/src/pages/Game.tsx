@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
@@ -257,6 +257,7 @@ function Board({ game }: { game: GameView }) {
           </span>
           <span className="muted">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</span>
           {game.isSpectator && <span className="badge">Spectating</span>}
+          <Watching game={game} me={me} />
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
@@ -318,6 +319,56 @@ function bidProgress(seat: SeatView): string {
   if (need > 0) return `${base} · Need ${need} more`;
   if (need < 0) return `${base} · ${-need} over`;
   return `${base} · On target`;
+}
+
+/**
+ * Who is watching: "Watching 2" in the header opens the list of names under it (a tap, never a
+ * hover). Hidden while nobody is watching. The list follows user_joined / user_left.
+ */
+function Watching({ game, me }: { game: GameView; me: string }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const n = game.spectators.length;
+  useEffect(() => {
+    if (n === 0) setOpen(false);
+  }, [n]);
+  if (n === 0) return null;
+  return (
+    <span className="watching" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+      <button
+        type="button"
+        className="ghost watching-toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <EyeIcon />
+        Watching <strong>{n}</strong>
+      </button>
+      {open && (
+        <ul id={listId} className="watching-list" aria-label="Spectators">
+          {game.spectators.map((s) => (
+            <li key={s.userId}>
+              <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
+              <span>
+                {s.displayName}
+                {s.userId === me ? ' (you)' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg className="eye-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" />
+    </svg>
+  );
 }
 
 function TimeWarning({ endsAt }: { endsAt: string }) {

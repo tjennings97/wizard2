@@ -13,7 +13,7 @@ import type { MemberRole, RoomClosedReason, RoomConfig } from '../rooms/rules';
 import type { RoomNotifier, UserLeftReason } from '../rooms/service';
 import type { InvalidationReason } from '../auth/sessionEvents';
 import type { AvatarConfig } from '../shared/avatar';
-import type { GameNotifier, GameService } from '../games/service';
+import type { GameNotifier, GameService, UserJoinedPayload } from '../games/service';
 
 export interface SocketData {
   userId: string;
@@ -258,7 +258,7 @@ export class Realtime implements RoomNotifier, PresenceSource, GameNotifier {
   }
 
   /** A membership broadcast: part of the game's numbered, logged sequence if the room's game is live. */
-  private async roomBroadcast(roomId: string, event: 'user_joined', userId: string, payload: unknown): Promise<void> {
+  private async roomBroadcast(roomId: string, event: 'user_joined', userId: string, payload: UserJoinedPayload): Promise<void> {
     if (await this.games.publishRoomEvent(roomId, event, userId, payload)) return;
     this.broadcast(roomChannel(roomId), event, payload);
   }

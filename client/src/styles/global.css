@@ -2441,6 +2441,45 @@ button.bid-num.selected:disabled {
   min-height: 44px;
 }
 
+/* Who is watching (Watching in pages/Game.tsx): a count that opens a list of names under it. */
+.watching {
+  position: relative;
+}
+/* A ghost button: no plaque frame, the normal focus outline. */
+.game-bar .watching-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  font: inherit;
+}
+.game-bar .watching-toggle[aria-expanded='true'] {
+  color: var(--accent-gold);
+}
+.watching-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  min-width: 180px;
+  max-width: min(280px, 80vw);
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--gold-rule);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+.watching-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
 /* Report a bug (components/BugReport.tsx): in the page flow below every screen, so it never
    covers the hand or the table. */
 .app-foot {

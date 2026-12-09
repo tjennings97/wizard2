@@ -137,6 +137,7 @@ describe('starting a game', () => {
       round_count: 20,
       bid_rule: 'open',
       players: t.players.map((p, i) => ({ user_id: p.id, display_name: p.displayName, avatar_config: TEST_AVATAR, seat_index: i })),
+      spectators: [{ user_id: t.spectators[0].id, display_name: 'S1', avatar_config: TEST_AVATAR }],
     });
     expect((await p2.waitFor('round_started')).payload).toEqual({
       round_number: 1,
@@ -492,6 +493,33 @@ describe('session refresh on game actions', () => {
 });
 
 describe('joining a game in progress', () => {
+  it('lists spectators in game_started and state_snapshot, and keeps the list as they come and go', async () => {
+    const t = await startTable({ spectators: 1 });
+    const [host, p2] = t.pc;
+    const entry = (u: TestUser, name: string) => ({ userId: u.id, displayName: name, avatarConfig: TEST_AVATAR });
+    const started = host.events('game_started')[0];
+    expect(started.payload.spectators).toEqual([{ user_id: t.spectators[0].id, display_name: 'S1', avatar_config: TEST_AVATAR }]);
+
+    const snapshot = async () => {
+      const from = p2.length;
+      emit(p2, 'sync_request', { player_id: t.players[1].id });
+      return (await p2.waitFor('state_snapshot', () => true, { from })).payload.game_state.spectators;
+    };
+    expect(await snapshot()).toEqual([entry(t.spectators[0], 'S1')]);
+
+    // Another arrives mid-game: user_joined, and in later snapshots, in arrival order.
+    const late = await createUser('Late');
+    await api().post(`/api/v1/rooms/${t.roomId}/join`).set('Cookie', late.cookie).send({ role: 'spectator' }).expect(200);
+    clients.push(connect(server.url, late.cookie));
+    await host.waitFor('user_joined', (p) => p.user_id === late.id && p.role === 'spectator');
+    expect(await snapshot()).toEqual([entry(t.spectators[0], 'S1'), entry(late, 'Late')]);
+
+    // The first one leaves.
+    await api().post(`/api/v1/rooms/${t.roomId}/leave`).set('Cookie', t.spectators[0].cookie).expect(204);
+    await host.waitFor('user_left', (p) => p.user_id === t.spectators[0].id);
+    expect(await snapshot()).toEqual([entry(late, 'Late')]);
+  });
+
   it("puts a held seat's reconnectDeadline in state_snapshot, for clients that missed player_disconnected", async () => {
     const t = await startTable();
     const [host, p2, p3] = t.pc;

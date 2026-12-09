@@ -48,13 +48,14 @@ export function gameStartingPayload(game: Game) {
   return { game_id: game.gameId, countdown_seconds: 0, player_order: game.activePlayers.map((p) => p.id) };
 }
 
-export function gameStartedPayload(game: Game) {
+export function gameStartedPayload(game: Game, spectators: { userId: string; displayName: string; avatarConfig: AvatarConfig }[] = []) {
   return {
     game_id: game.gameId,
     room_id: game.roomId,
     round_count: game.config.roundCount,
     bid_rule: game.config.bidRule,
     players: playerSummaries(game),
+    spectators: spectators.map((s) => ({ user_id: s.userId, display_name: s.displayName, avatar_config: s.avatarConfig })),
   };
 }
 

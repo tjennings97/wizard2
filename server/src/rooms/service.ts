@@ -487,7 +487,10 @@ export class RoomService implements GameLifecycle {
     this.cancelTimeout(roomId);
     for (const m of room.members) this.cancelAway(m.userId);
     await this.notify(async () => {
-      await this.games.launch(game, started, { userId, traceId });
+      const spectators = room.members
+        .filter((m) => m.role === 'spectator')
+        .map((m) => ({ userId: m.userId, displayName: m.displayName, avatarConfig: m.avatarConfig }));
+      await this.games.launch(game, started, { userId, traceId }, spectators);
       await this.notifier.lobbyChanged();
     });
     return room;

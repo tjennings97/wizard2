@@ -28,7 +28,13 @@ describe('game payloads', () => {
         { user_id: 'b', display_name: 'B', avatar_config: DEFAULT_AVATAR, seat_index: 1 },
         { user_id: 'c', display_name: 'C', avatar_config: DEFAULT_AVATAR, seat_index: 2 },
       ],
+      spectators: [],
     });
+  });
+
+  it('game_started lists the spectators present at the start', () => {
+    const watcher = { userId: 's', displayName: 'S', avatarConfig: DEFAULT_AVATAR };
+    expect(gameStartedPayload(game(), [watcher]).spectators).toEqual([{ user_id: 's', display_name: 'S', avatar_config: DEFAULT_AVATAR }]);
   });
 
   it('round_started carries the dealer and flipped card; hand_dealt only the addressed hand', () => {

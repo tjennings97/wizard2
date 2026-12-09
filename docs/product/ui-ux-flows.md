@@ -88,6 +88,8 @@ This flow covers the waiting room from entry through game start. Host and non-ho
 4. All players are taken to the Game board; spectators remain in observer view
 5. Host role dissolves — no elevated control during the game
 
+**Who is watching (Game board):** While anyone is spectating, the game header shows "Watching *n*" with an eye icon, to players and spectators alike. Tapping it opens a list of the spectators' avatars and names, in the order they arrived (your own entry marked "(you)"); tapping again or Escape closes it. It updates live as spectators join and leave, and is hidden when nobody is watching.
+
 **Chat** is available from the moment the room opens and persists for the room’s lifecycle. It is not stored after the room closes.
 
 ## Flow 4 — Round Setup: Trump Determination
