@@ -410,6 +410,19 @@ export class GameService {
   }
 
   /**
+   * Adds a spectator to the live game's list, in the game's queue, before their state_snapshot is
+   * sent (RealtimeService.userEnteredRoom), so their own snapshot already lists them. The
+   * user_joined that follows (publishRoomEvent) sets the same entry again. No-op without a live game.
+   */
+  async addSpectator(roomId: string, spectator: SpectatorEntry): Promise<void> {
+    const live = this.byRoom.get(roomId);
+    if (!live) return;
+    await this.run(live, SERVER_CONTEXT, async () => {
+      live.spectators.set(spectator.userId, { ...spectator });
+    });
+  }
+
+  /**
    * Broadcasts user_joined (a spectator joining) as part of the game's sequence, so it is numbered
    * and logged like any other. Returns false if the room has no live game.
    */

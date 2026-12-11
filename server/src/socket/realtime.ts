@@ -226,8 +226,13 @@ export class Realtime implements RoomNotifier, PresenceSource, GameNotifier {
   // --- RoomNotifier -----------------------------------------------------------------------
 
   async userEnteredRoom(userId: string, room: RoomView): Promise<void> {
-    // A spectator joining a game in progress gets the game, not the room.
+    // A spectator joining a game in progress gets the game, not the room. They are in the game's
+    // spectator list first, so their own state_snapshot lists them.
     const live = this.games.isLive(room.id);
+    const joining = room.members.find((m) => m.userId === userId);
+    if (live && joining?.role === 'spectator') {
+      await this.games.addSpectator(room.id, { userId, displayName: joining.displayName, avatarConfig: joining.avatarConfig });
+    }
     for (const s of this.socketsIn(userChannel(userId))) {
       if (live) await this.enterGame(s, room.id);
       else this.enterRoom(s, room);

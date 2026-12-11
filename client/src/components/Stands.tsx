@@ -138,8 +138,10 @@ export function Stands({
       setSpots(g ? placeStands(g, count) : []);
     };
     place();
+    // The table, and each seat chip: chips grow as bids, tricks and reconnect countdowns appear.
     const ro = new ResizeObserver(place);
     ro.observe(table);
+    for (const seat of table.querySelectorAll('.seat')) ro.observe(seat);
     return () => ro.disconnect();
   }, [count, layoutKey]);
 

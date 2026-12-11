@@ -509,8 +509,13 @@ describe('joining a game in progress', () => {
 
     // Another arrives mid-game: user_joined, and in later snapshots, in arrival order.
     const late = await createUser('Late');
+    const lateSocket = await connectReady(server.url, late.cookie);
+    clients.push(lateSocket);
     await api().post(`/api/v1/rooms/${t.roomId}/join`).set('Cookie', late.cookie).send({ role: 'spectator' }).expect(200);
-    clients.push(connect(server.url, late.cookie));
+    // Their own snapshot already lists them, before the user_joined that announces them.
+    const own = await lateSocket.waitFor('state_snapshot');
+    expect(own.payload.game_state.spectators).toEqual([entry(t.spectators[0], 'S1'), entry(late, 'Late')]);
+    expect((await lateSocket.waitFor('user_joined', (p) => p.user_id === late.id)).index).toBeGreaterThan(own.index);
     await host.waitFor('user_joined', (p) => p.user_id === late.id && p.role === 'spectator');
     expect(await snapshot()).toEqual([entry(t.spectators[0], 'S1'), entry(late, 'Late')]);
 

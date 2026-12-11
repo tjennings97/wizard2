@@ -218,6 +218,7 @@ const INCREMENTAL = new Set<Action['type']>([
   'player_disconnected',
   'player_reconnected',
   'user_left',
+  'spectator_joined',
 ]);
 
 export const sameCard = (a: Card, b: Card) => a.type === b.type && a.suit === b.suit && a.rank === b.rank;
@@ -830,9 +831,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'user_left', seq, userId, playerId: p.user_id, role: p.role, reason: p.reason });
     });
     on('user_joined', (p, seq) => {
-      // Outside a game user_joined is a room event: not tracked here.
-      if (!gameRef.current) return;
-      track(seq);
+      // Outside a game user_joined is a room event with the socket's own seq: not tracked here.
+      if (gameRef.current) track(seq);
+      // Dispatched even before the game has rendered (it may follow game_started or a snapshot
+      // before React commits); the reducer drops it when there is no game.
       if (p.role === 'spectator') {
         dispatch({ type: 'spectator_joined', seq, spectator: { userId: p.user_id, displayName: p.display_name, avatarConfig: p.avatar_config } });
       }
