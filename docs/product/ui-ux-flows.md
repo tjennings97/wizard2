@@ -90,6 +90,8 @@ This flow covers the waiting room from entry through game start. Host and non-ho
 
 **Who is watching (Game board):** While anyone is spectating, the game header shows "Watching *n*" with an eye icon, to players and spectators alike. Tapping it opens a list of the spectators' avatars and names, in the order they arrived (your own entry marked "(you)"); tapping again or Escape closes it. It updates live as spectators join and leave, and is hidden when nobody is watching.
 
+**Spectators in the stands:** Each spectator's avatar head (28px, slightly faded, with a faint gold ring) floats outside the felt, scattered loosely around the table like an audience: in the corners and the gaps between seats, never over a seat chip, the felt or the space beside the bottom seat, and spread apart from each other. Heads fade in as spectators arrive and bob gently (still under reduced motion). They are decorative and never take a tap; the Watching list names them. A head that finds no room is left out, and is still in the list. The **Show on table** switch at the bottom of the Watching list turns the heads on or off for this device (kept in local storage); it starts on.
+
 **Chat** is available from the moment the room opens and persists for the room’s lifecycle. It is not stored after the room closes.
 
 ## Flow 4 — Round Setup: Trump Determination

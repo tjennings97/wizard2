@@ -79,6 +79,7 @@ All layer files share one `viewBox` (`0 0 100 100`) so they line up at any size.
 | Game seat | 40×40 px (player chip) |
 | Scoreboard row | 32×32 px |
 | Lobby header profile link | 28×28 px |
+| Game header Watching list, spectator heads around the table | 28×28 px |
 
 **Rendering rules**
 

@@ -20,6 +20,7 @@ import {
 import { canMoveCards, pageRect, settle, slide, sweep, travel, trickTimeline, type PageRect } from '../hooks/cardMotion';
 import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
+import { Stands } from '../components/Stands';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
 
 /** How long the round summary stays up before the next round shows (docs/design/ui-foundation.md). */
@@ -204,8 +205,33 @@ function useAspect(): [(el: HTMLElement | null) => void, number] {
   return [setEl, aspect];
 }
 
+/** Whether spectators' heads show around the table: per device (localStorage), on unless turned off. */
+const STANDS_KEY = 'wizard:showSpectatorsOnTable';
+
+function useShowStands(): [boolean, () => void] {
+  const [show, setShow] = useState(() => {
+    try {
+      return localStorage.getItem(STANDS_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () =>
+    setShow((was) => {
+      try {
+        if (was) localStorage.setItem(STANDS_KEY, '0');
+        else localStorage.removeItem(STANDS_KEY);
+      } catch {
+        // Storage blocked (private mode): the choice lasts until the page closes.
+      }
+      return !was;
+    });
+  return [show, toggle];
+}
+
 function Board({ game }: { game: GameView }) {
   const { user } = useAuth();
+  const [showStands, toggleStands] = useShowStands();
   const { playCard } = useGame();
   const { toast } = useToast();
   const me = user?.id ?? '';
@@ -257,7 +283,7 @@ function Board({ game }: { game: GameView }) {
           </span>
           <span className="muted">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</span>
           {game.isSpectator && <span className="badge">Spectating</span>}
-          <Watching game={game} me={me} />
+          <Watching game={game} me={me} showStands={showStands} onToggleStands={toggleStands} />
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
@@ -272,6 +298,7 @@ function Board({ game }: { game: GameView }) {
       <section className={order.length >= 7 ? 'round-table crowded' : 'round-table'} aria-label="Table" ref={tableRef}>
         <div className="felt" aria-hidden="true" />
         <Trump game={game} />
+        {showStands && <Stands spectators={game.spectators} layoutKey={`${order.map(({ seat }) => seat.userId).join()}|${aspect}`} />}
         <TrickArea game={game} me={me} positions={positions} handRects={handRects} />
         <ol className="seats" aria-label="Players, clockwise">
           {order.map(({ seat, pos }) => (
@@ -325,7 +352,7 @@ function bidProgress(seat: SeatView): string {
  * Who is watching: "Watching 2" in the header opens the list of names under it (a tap, never a
  * hover). Hidden while nobody is watching. The list follows user_joined / user_left.
  */
-function Watching({ game, me }: { game: GameView; me: string }) {
+function Watching({ game, me, showStands, onToggleStands }: { game: GameView; me: string; showStands: boolean; onToggleStands: () => void }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const n = game.spectators.length;
@@ -346,17 +373,23 @@ function Watching({ game, me }: { game: GameView; me: string }) {
         Watching <strong>{n}</strong>
       </button>
       {open && (
-        <ul id={listId} className="watching-list" aria-label="Spectators">
-          {game.spectators.map((s) => (
-            <li key={s.userId}>
-              <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
-              <span>
-                {s.displayName}
-                {s.userId === me ? ' (you)' : ''}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div id={listId} className="watching-list">
+          <ul aria-label="Spectators">
+            {game.spectators.map((s) => (
+              <li key={s.userId}>
+                <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
+                <span>
+                  {s.displayName}
+                  {s.userId === me ? ' (you)' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" role="switch" aria-checked={showStands} className="ghost stands-switch" onClick={onToggleStands}>
+            <span>Show on table</span>
+            <span className="switch-track" aria-hidden="true" />
+          </button>
+        </div>
       )}
     </span>
   );
