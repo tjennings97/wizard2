@@ -102,6 +102,43 @@ const leave = (t: Table, i: number) => api().post(`/api/v1/rooms/${t.roomId}/lea
 const after = (c: TestClient, from: number) => c.log.filter((e) => e.index >= from).map((e) => [e.event, e.seq]);
 
 describe('disconnect and reconnect', () => {
+  it('removes a spectator who is away for the reconnection window: user_left, reason timeout', async () => {
+    const t = await startTable(server, { spectators: 1 });
+    const [host] = t.pc;
+    const watcher = t.spectators[0];
+    t.sc[0].close();
+    await sleep(50);
+    expect(server.games.isSpectatorAway(t.roomId, watcher.id)).toBe(true);
+    // Nothing is broadcast while they are away; they are not a player, so no seat hold either.
+    expect(host.events('player_disconnected')).toHaveLength(0);
+
+    const left = await host.waitFor('user_left', (p) => p.user_id === watcher.id);
+    expect(left.payload).toMatchObject({ user_id: watcher.id, role: 'spectator', reason: 'timeout', spectator_count: 0 });
+    const [member] = await db('room_members').where({ room_id: t.roomId, user_id: watcher.id }).select('left_at');
+    expect(member.left_at).not.toBeNull();
+
+    // They are out of the room: connecting again puts them in the lobby, not the game.
+    const back = reconnect(server.url, watcher);
+    await back.waitFor('lobby_snapshot');
+    expect(back.events('state_snapshot')).toHaveLength(0);
+  });
+
+  it('keeps a spectator who comes back within the window', async () => {
+    const t = await startTable(server, { spectators: 1 });
+    const [host] = t.pc;
+    const watcher = t.spectators[0];
+    t.sc[0].close();
+    await sleep(50);
+    expect(server.games.isSpectatorAway(t.roomId, watcher.id)).toBe(true);
+
+    const back = reconnect(server.url, watcher);
+    await back.waitFor('state_snapshot');
+    await sleep(50);
+    expect(server.games.isSpectatorAway(t.roomId, watcher.id)).toBe(false);
+    await sleep(RECONNECT_MS + 200);
+    expect(host.events('user_left')).toHaveLength(0);
+  });
+
   it('holds the seat; join_game with last_seq_seen gets state_snapshot, the missed events, then the prompt', async () => {
     // Seat 2 bids first, then seat 3.
     decks[1] = stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), S('clubs', 3)]);

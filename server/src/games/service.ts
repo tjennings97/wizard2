@@ -89,9 +89,15 @@ export interface GameLifecycle {
    * (userLeft below).
    */
   playerTimedOut(roomId: string, userId: string): Promise<void>;
+  /**
+   * A spectator of a game in progress was disconnected for the reconnection window
+   * (RECONNECT_WINDOW_MS). Mark them left and broadcast user_left (role "spectator", reason
+   * "timeout"); they must rejoin the room to watch again.
+   */
+  spectatorTimedOut(roomId: string, userId: string): Promise<void>;
 }
 
-const noopLifecycle: GameLifecycle = { gameFinished: () => {}, playerTimedOut: async () => {} };
+const noopLifecycle: GameLifecycle = { gameFinished: () => {}, playerTimedOut: async () => {}, spectatorTimedOut: async () => {} };
 
 /** How long the room stays COMPLETING (the game-over screen) before it closes. */
 export const COMPLETING_COUNTDOWN_MS = 30 * 1000;
@@ -191,6 +197,8 @@ class LiveGame {
    * the event sequence it is numbered in.
    */
   readonly spectators = new Map<string, SpectatorEntry>();
+  /** Spectators with no socket in the room, by user id: removed from the room when this fires. */
+  readonly spectatorsAway = new Map<string, NodeJS.Timeout>();
   /** Plays the current player's last card for them (scheduleAutoPlay); null when none is due. */
   autoPlayTimer: NodeJS.Timeout | null = null;
   limitTimer: NodeJS.Timeout | null = null;
@@ -454,6 +462,7 @@ export class GameService {
     const ctx: ActionContext = { userId, traceId: null };
     await this.run(live, ctx, async () => {
       this.clearSeatHold(live, userId);
+      this.clearSpectatorAway(live, userId);
       live.spectators.delete(userId);
       const game = live.game;
       const out: Outbound[] = [{ to: 'room', event: 'user_left', payload, log: { eventType: 'user_left', actorUserId: userId } }];
@@ -518,14 +527,51 @@ export class GameService {
   }
 
   /**
+   * A spectator's last socket left the room of a game in progress: like a player, they have the
+   * reconnection window to come back, or they are removed from the room (spectatorTimedOut →
+   * user_left, reason "timeout"). Nothing is broadcast meanwhile; they stay in the Watching list.
+   * A no-op for anyone not watching, or once the game has ended.
+   */
+  async spectatorDisconnected(roomId: string, userId: string): Promise<void> {
+    const live = this.byRoom.get(roomId);
+    if (!live) return;
+    await this.run(live, { userId, traceId: null }, async () => {
+      if (live.ended || !live.spectators.has(userId) || live.spectatorsAway.has(userId)) return;
+      // A socket that came back while this waited in the queue.
+      if (this.notifier.isInRoom(roomId, userId)) return;
+      const timer = setTimeout(() => {
+        if (live.spectatorsAway.get(userId) !== timer || this.byRoom.get(roomId) !== live) return;
+        live.spectatorsAway.delete(userId);
+        logger.info({ ...this.logFields(live, { userId, traceId: null }), event: 'game.spectator_timeout' }, 'spectator did not come back');
+        this.lifecycle
+          .spectatorTimedOut(roomId, userId)
+          .catch((err) => logger.error({ err, ...this.logFields(live, { userId, traceId: null }) }, 'spectator timeout handling failed'));
+      }, this.reconnectWindowMs);
+      timer.unref();
+      live.spectatorsAway.set(userId, timer);
+    });
+  }
+
+  /** Clears a spectator's away timer. Returns whether there was one. */
+  private clearSpectatorAway(live: LiveGame, userId: string): boolean {
+    const timer = live.spectatorsAway.get(userId);
+    if (!timer) return false;
+    clearTimeout(timer);
+    live.spectatorsAway.delete(userId);
+    return true;
+  }
+
+  /**
    * A player whose seat is held has a socket in the room again (after it was sent state_snapshot):
-   * the hold is cleared and player_reconnected goes out. A no-op for anyone else.
+   * the hold is cleared and player_reconnected goes out. A spectator who was away is simply back
+   * (their timer is cleared, nothing is broadcast). A no-op for anyone else.
    */
   async playerReconnected(roomId: string, userId: string): Promise<void> {
     const live = this.byRoom.get(roomId);
     if (!live) return;
     const ctx: ActionContext = { userId, traceId: null };
     await this.run(live, ctx, async () => {
+      this.clearSpectatorAway(live, userId);
       const reconnecting = live.reconnecting.has(userId);
       const held = this.clearSeatHold(live, userId);
       if (held && reconnecting) wsReconnectionsTotal.inc({ outcome: 'success' });
@@ -539,6 +585,11 @@ export class GameService {
         { to: 'room', event: 'player_reconnected', payload: { player_id: userId }, log: { eventType: 'player_reconnected', actorUserId: userId } },
       ]);
     });
+  }
+
+  /** Whether a spectator is away and will be removed if they do not come back (tests). */
+  isSpectatorAway(roomId: string, userId: string): boolean {
+    return this.byRoom.get(roomId)?.spectatorsAway.has(userId) ?? false;
   }
 
   /** Whether the user's seat is being held for them (tests). */
@@ -1158,6 +1209,8 @@ export class GameService {
   private clearTimers(live: LiveGame): void {
     for (const hold of live.away.values()) clearTimeout(hold.timer);
     live.away.clear();
+    for (const timer of live.spectatorsAway.values()) clearTimeout(timer);
+    live.spectatorsAway.clear();
     this.clearContinueTimer(live);
     if (live.warningTimer) clearTimeout(live.warningTimer);
     if (live.limitTimer) clearTimeout(live.limitTimer);
