@@ -1,18 +1,22 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { SpectatorView } from '../context/GameContext';
 import { AVATAR_SIZE, Avatar } from './Avatar';
 
 /**
  * The spectators' heads around the table, like an audience in the stands (docs/product/ui-ux-flows.md,
- * "Who is watching"). Purely decorative: the Watching list in the header names them. Each head is
- * placed in the space outside the felt, clear of every seat chip and of the space beside the
- * bottom seat (the viewer's, above their hand), and as far as possible from the seats and the
- * other heads. A head that finds no room is left out; it is still in the Watching list.
+ * "Who is watching"). Each head is placed in the space outside the felt, clear of every seat chip
+ * and of the space beside the bottom seat (the viewer's, above their hand), and as far as possible
+ * from the seats and the other heads. A head that finds no room is left out; it is still in the
+ * Watching list. Hovering, tapping or focusing a head shows whose it is.
  */
 
 const R = AVATAR_SIZE.stand / 2;
 /** Space kept between a head and a seat chip, the felt's rail or another head. */
 const CLEAR = 8;
+/** Each head is a 44px touch target around the 28px avatar; targets never overlap. */
+const HIT = 44;
+/** A name shown by a tap hides itself after this long. */
+const NAME_MS = 3000;
 
 interface Rect {
   cx: number;
@@ -61,7 +65,7 @@ export function placeStands(g: StandsGeometry, count: number): { x: number; y: n
     let score = -1;
     cand.forEach((c, i) => {
       const dHeads = placed.length ? Math.min(...placed.map((p) => Math.hypot(c.x - p.x, c.y - p.y))) : Infinity;
-      if (dHeads < 2 * R + CLEAR) return;
+      if (dHeads < Math.max(2 * R + CLEAR, HIT)) return;
       const dSeats = g.seats.length ? Math.min(...g.seats.map((s) => Math.hypot(c.x - s.cx, c.y - s.cy))) : Infinity;
       // Far from seats and heads; a slight lean to the top half, away from the viewer's hand.
       const sc = Math.min(dHeads, dSeats * 1.6) + (c.y < cy ? 6 : 0);
@@ -92,10 +96,39 @@ function measure(table: HTMLElement): StandsGeometry | null {
   };
 }
 
-export function Stands({ spectators, layoutKey }: { spectators: SpectatorView[]; /** Changes when the seats change. */ layoutKey: string }) {
+export function Stands({
+  spectators,
+  me,
+  layoutKey,
+}: {
+  spectators: SpectatorView[];
+  me: string;
+  /** Changes when the seats change. */
+  layoutKey: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [spots, setSpots] = useState<{ x: number; y: number }[]>([]);
+  // The head whose name a tap is showing (hover and focus show it through CSS).
+  const [shown, setShown] = useState<string | null>(null);
   const count = spectators.length;
+
+  useEffect(() => {
+    if (!shown) return;
+    const hide = () => setShown(null);
+    const timer = setTimeout(hide, NAME_MS);
+    // A tap anywhere else hides it.
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest(`[data-stand="${CSS.escape(shown)}"]`)) hide();
+    };
+    document.addEventListener('pointerdown', away);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointerdown', away);
+    };
+  }, [shown]);
+  useEffect(() => {
+    if (shown && !spectators.some((s) => s.userId === shown)) setShown(null);
+  }, [shown, spectators]);
 
   useLayoutEffect(() => {
     const table = ref.current?.parentElement;
@@ -111,17 +144,32 @@ export function Stands({ spectators, layoutKey }: { spectators: SpectatorView[];
   }, [count, layoutKey]);
 
   return (
-    <div className="stands" ref={ref} aria-hidden="true">
+    <div className="stands" ref={ref}>
       {spots.map((p, i) => {
         const s = spectators[i];
         if (!s) return null;
+        const name = s.userId === me ? `${s.displayName} (you)` : s.displayName;
         const style = { left: p.x, top: p.y, '--bob-delay': `${-i * 0.7}s` } as CSSProperties;
+        // The name goes on the side away from the table's edge it is nearest.
+        const below = p.y < (ref.current?.clientHeight ?? 0) / 2;
+        const cls = ['stand', below ? 'name-below' : 'name-above', shown === s.userId && 'show-name'].filter(Boolean).join(' ');
         return (
-          <span key={s.userId} className="stand" style={style} title={`${s.displayName} (watching)`}>
-            <span className="stand-bob">
+          <button
+            key={s.userId}
+            type="button"
+            className={cls}
+            style={style}
+            data-stand={s.userId}
+            aria-label={`${name}, watching`}
+            onClick={() => setShown((was) => (was === s.userId ? null : s.userId))}
+          >
+            <span className="stand-bob" aria-hidden="true">
               <Avatar config={s.avatarConfig} size={AVATAR_SIZE.stand} />
             </span>
-          </span>
+            <span className="stand-name" aria-hidden="true">
+              {name}
+            </span>
+          </button>
         );
       })}
     </div>

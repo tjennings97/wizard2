@@ -2528,19 +2528,87 @@ button.bid-num.selected:disabled {
   background: var(--text-on-accent);
 }
 
-/* Spectators' heads around the table, outside the felt (components/Stands.tsx). Under the seats,
-   over the felt's surroundings; decorative, so they never take a tap. */
+/* Spectators' heads around the table, outside the felt (components/Stands.tsx). The layer sits
+   above the seats so a name is never hidden under a chip; the heads themselves never overlap a
+   seat, and only the heads take taps. */
 .stands {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 12;
   pointer-events: none;
 }
 .stand {
   position: absolute;
   transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  pointer-events: auto;
+  cursor: pointer;
   opacity: 0.82;
   animation: stand-in var(--duration-normal) var(--ease-standard);
+}
+.stand:active:not(:disabled) {
+  transform: translate(-50%, -50%);
+  filter: none;
+}
+.stand:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-gold);
+  outline-offset: -4px;
+}
+.stand.show-name,
+.stand:focus-visible {
+  opacity: 1;
+}
+/* The name: a small tag beside the head, shown on hover (where there is hover), focus or a tap. */
+.stand-name {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 140px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--gold-rule);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-badge);
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.stand.name-below .stand-name {
+  top: calc(100% - 4px);
+}
+.stand.name-above .stand-name {
+  bottom: calc(100% - 4px);
+}
+.stand.show-name .stand-name,
+.stand:focus-visible .stand-name {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .stand:hover {
+    opacity: 1;
+  }
+  .stand:hover .stand-name {
+    opacity: 1;
+  }
 }
 .stand-bob {
   display: block;
@@ -2565,6 +2633,7 @@ button.bid-num.selected:disabled {
 @media (prefers-reduced-motion: reduce) {
   .stand,
   .stand-bob,
+  .stand-name,
   .switch-track,
   .switch-track::after {
     animation: none;

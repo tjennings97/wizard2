@@ -298,7 +298,7 @@ function Board({ game }: { game: GameView }) {
       <section className={order.length >= 7 ? 'round-table crowded' : 'round-table'} aria-label="Table" ref={tableRef}>
         <div className="felt" aria-hidden="true" />
         <Trump game={game} />
-        {showStands && <Stands spectators={game.spectators} layoutKey={`${order.map(({ seat }) => seat.userId).join()}|${aspect}`} />}
+        {showStands && <Stands spectators={game.spectators} me={me} layoutKey={`${order.map(({ seat }) => seat.userId).join()}|${aspect}`} />}
         <TrickArea game={game} me={me} positions={positions} handRects={handRects} />
         <ol className="seats" aria-label="Players, clockwise">
           {order.map(({ seat, pos }) => (
