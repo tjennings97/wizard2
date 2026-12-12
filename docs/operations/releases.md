@@ -35,7 +35,7 @@ None.
 
 ## release-2026-12-12: Player feedback
 
-**Deployed:** _planned 2026-12-12_ · commit _the merge of this entry's PR_ · tag `release-2026-12-12` _(fill in the commit at deploy, 2026-12-12; rename the entry if it goes out on another day)_
+**Deployed:** 2026-12-12 · commit `55c59f7` (merge of #40) · tag `release-2026-12-12`
 
 The first release after launch: the changes players asked for since launch, merged in #30–#39.
 
@@ -56,6 +56,7 @@ The first release after launch: the changes players asked for since launch, merg
 - No variables or settings change.
 - **Rollback floor (from #36):** this is the earliest release a rollback may go to without breaking avatar saves. Code from before it rejects the new `hairColor` key, so after a rollback past it, players who chose a hair color get `400 VALIDATION_ERROR` ("Unknown key: hairColor") when saving their avatar, until this release is deployed again. Avatars still display. No data is changed either way.
 - Browsers that loaded the old client before the deploy keep working against the new server (every protocol change is an added field) until they reload.
+- Verified after deploy: the active deployment is `55c59f7`, the log shows `server listening`, and signing in and opening a room work.
 
 ## release-2026-12-01: Launch
 
