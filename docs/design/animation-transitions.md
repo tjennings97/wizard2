@@ -48,7 +48,7 @@ Each entry maps a WebSocket event to its visual behaviour. Triggered on event, n
 Sequence (total \~550ms, first three run in parallel):
 
 1. **Card lifts** from player's hand: `transform: translateY(-8px)` over `--duration-fast` with `--ease-spring`.
-2. **Other hand cards** close the gap: `margin` collapses over `--duration-normal` with `--ease-standard`.
+2. **Other hand cards** close the gap: each slides from its old place in the stacked fans to its new one (FLIP on its layout position) over `--duration-normal` with `--ease-standard`.
 3. **Card travels** to table center: `transform: translate(x, y)` + `scale(0.9)` over `--duration-slow` with `--ease-standard`. Start position = card's current DOM coordinates (use `getBoundingClientRect`).
 4. **Card lands** on table: brief scale pulse `scale(0.9 → 1.0)` over `--duration-fast` with `--ease-spring`.
 
