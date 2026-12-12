@@ -63,7 +63,7 @@ export class BodyValidator {
     return value;
   }
 
-  /** A whole avatarConfig: the four keys, each a slug from the shared catalog, and optionally hairColour. */
+  /** A whole avatarConfig: the four keys, each a slug from the shared catalog, and optionally hairColor. */
   avatarConfig(field = 'avatarConfig'): AvatarConfig {
     const value = this.body[field];
     const error = avatarConfigError(value);
@@ -73,7 +73,7 @@ export class BodyValidator {
     }
     const obj = value as AvatarConfig;
     const config: AvatarConfig = { head: obj.head, skin: obj.skin, face: obj.face, hair: obj.hair };
-    if (obj.hairColour !== undefined) config.hairColour = obj.hairColour;
+    if (obj.hairColor !== undefined) config.hairColor = obj.hairColor;
     return config;
   }
 

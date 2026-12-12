@@ -19,14 +19,14 @@ export interface AvatarConfig {
   face: string;
   hair: string;
   /**
-   * A slug from HAIR_COLOUR_OPTIONS. Optional: configs saved before hair colours existed have
-   * none, and are drawn in DEFAULT_HAIR_COLOUR (the one colour every avatar had then).
+   * A slug from HAIR_COLOR_OPTIONS. Optional: configs saved before hair colors existed have
+   * none, and are drawn in DEFAULT_HAIR_COLOR (the one color every avatar had then).
    */
-  hairColour?: string;
+  hairColor?: string;
 }
 
 /** The optional fifth key. Not in AVATAR_KEYS, which are the four every config must have. */
-export const HAIR_COLOUR_KEY = 'hairColour';
+export const HAIR_COLOR_KEY = 'hairColor';
 
 const slugs = (key: AvatarKey, count: number): readonly string[] =>
   Array.from({ length: count }, (_, i) => `${key}-${String(i + 1).padStart(2, '0')}`);
@@ -49,22 +49,22 @@ export const SKIN_COLOURS: Readonly<Record<string, string>> = {
   'skin-06': '#6e4630',
 };
 
-/** Hair colours, in display order: slug → name and fill. */
-export const HAIR_COLOURS: Readonly<Record<string, { name: string; hex: string }>> = {
-  'hair-colour-01': { name: 'Black', hex: '#1f1712' },
-  'hair-colour-02': { name: 'Dark brown', hex: '#4a2e1c' },
-  'hair-colour-03': { name: 'Brown', hex: '#7b4b2a' },
-  'hair-colour-04': { name: 'Auburn', hex: '#a0441f' },
-  'hair-colour-05': { name: 'Blonde', hex: '#d9b45f' },
-  'hair-colour-06': { name: 'Grey', hex: '#a3a3a6' },
+/** Hair colors, in display order: slug → name and fill. */
+export const HAIR_COLORS: Readonly<Record<string, { name: string; hex: string }>> = {
+  'hair-color-01': { name: 'Black', hex: '#1f1712' },
+  'hair-color-02': { name: 'Dark brown', hex: '#4a2e1c' },
+  'hair-color-03': { name: 'Brown', hex: '#7b4b2a' },
+  'hair-color-04': { name: 'Auburn', hex: '#a0441f' },
+  'hair-color-05': { name: 'Blonde', hex: '#d9b45f' },
+  'hair-color-06': { name: 'Grey', hex: '#a3a3a6' },
 };
-export const HAIR_COLOUR_OPTIONS: readonly string[] = Object.keys(HAIR_COLOURS);
-/** The colour every avatar had before hair colours existed; drawn when a config has none. */
-export const DEFAULT_HAIR_COLOUR = 'hair-colour-01';
+export const HAIR_COLOR_OPTIONS: readonly string[] = Object.keys(HAIR_COLORS);
+/** The color every avatar had before hair colors existed; drawn when a config has none. */
+export const DEFAULT_HAIR_COLOR = 'hair-color-01';
 
-/** The fill for a config's hair: its hairColour, or the default for a missing or unknown slug. */
-export function hairColourHex(slug: string | undefined): string {
-  return (slug && HAIR_COLOURS[slug]?.hex) || HAIR_COLOURS[DEFAULT_HAIR_COLOUR].hex;
+/** The fill for a config's hair: its hairColor, or the default for a missing or unknown slug. */
+export function hairColorHex(slug: string | undefined): string {
+  return (slug && HAIR_COLORS[slug]?.hex) || HAIR_COLORS[DEFAULT_HAIR_COLOR].hex;
 }
 
 /** Drawn, layer by layer, in place of any slug the client does not know. */
@@ -81,18 +81,18 @@ export const isAvatarSlug = (key: AvatarKey, value: unknown): value is string =>
 /**
  * Why `value` is not a valid avatarConfig, or null if it is: an object with the four keys, each
  * a slug from that key's catalog (a valid slug under the wrong key is rejected), and optionally
- * hairColour, a slug from HAIR_COLOUR_OPTIONS.
+ * hairColor, a slug from HAIR_COLOR_OPTIONS.
  */
 export function avatarConfigError(value: unknown): string | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return 'Must be an object with head, skin, face and hair (and optionally hairColour).';
+    return 'Must be an object with head, skin, face and hair (and optionally hairColor).';
   }
   const obj = value as Record<string, unknown>;
-  const allowed: readonly string[] = [...AVATAR_KEYS, HAIR_COLOUR_KEY];
+  const allowed: readonly string[] = [...AVATAR_KEYS, HAIR_COLOR_KEY];
   const extra = Object.keys(obj).filter((k) => !allowed.includes(k));
-  if (extra.length > 0) return `Unknown key: ${extra.join(', ')}. Use head, skin, face and hair, and optionally hairColour.`;
+  if (extra.length > 0) return `Unknown key: ${extra.join(', ')}. Use head, skin, face and hair, and optionally hairColor.`;
   const bad: string[] = AVATAR_KEYS.filter((k) => !isAvatarSlug(k, obj[k]));
-  if (HAIR_COLOUR_KEY in obj && !(typeof obj.hairColour === 'string' && HAIR_COLOUR_OPTIONS.includes(obj.hairColour))) bad.push(HAIR_COLOUR_KEY);
+  if (HAIR_COLOR_KEY in obj && !(typeof obj.hairColor === 'string' && HAIR_COLOR_OPTIONS.includes(obj.hairColor))) bad.push(HAIR_COLOR_KEY);
   if (bad.length > 0) return `Not a valid option: ${bad.join(', ')}.`;
   return null;
 }
@@ -103,6 +103,6 @@ export function randomAvatarConfig(random: () => number = Math.random): AvatarCo
     const options = AVATAR_OPTIONS[key];
     return options[Math.min(options.length - 1, Math.floor(random() * options.length))];
   };
-  const colour = HAIR_COLOUR_OPTIONS[Math.min(HAIR_COLOUR_OPTIONS.length - 1, Math.floor(random() * HAIR_COLOUR_OPTIONS.length))];
-  return { head: pick('head'), skin: pick('skin'), face: pick('face'), hair: pick('hair'), hairColour: colour };
+  const color = HAIR_COLOR_OPTIONS[Math.min(HAIR_COLOR_OPTIONS.length - 1, Math.floor(random() * HAIR_COLOR_OPTIONS.length))];
+  return { head: pick('head'), skin: pick('skin'), face: pick('face'), hair: pick('hair'), hairColor: color };
 }

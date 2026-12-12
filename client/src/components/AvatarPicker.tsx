@@ -1,9 +1,9 @@
 import {
   AVATAR_KEYS,
   AVATAR_OPTIONS,
-  DEFAULT_HAIR_COLOUR,
-  HAIR_COLOURS,
-  HAIR_COLOUR_OPTIONS,
+  DEFAULT_HAIR_COLOR,
+  HAIR_COLORS,
+  HAIR_COLOR_OPTIONS,
   randomAvatarConfig,
   type AvatarConfig,
   type AvatarKey,
@@ -26,8 +26,8 @@ interface AvatarPickerProps {
 }
 
 /**
- * Live preview plus one row of option tiles per key, then hair colour (docs/architecture/avatar-system.md).
- * Each tile shows the whole avatar with that option, so skin tones, hairstyles and colours are seen
+ * Live preview plus one row of option tiles per key, then hair color (docs/architecture/avatar-system.md).
+ * Each tile shows the whole avatar with that option, so skin tones, hairstyles and hair colors are seen
  * in context.
  */
 export function AvatarPicker({ value, onChange, disabled, error }: AvatarPickerProps) {
@@ -62,21 +62,21 @@ export function AvatarPicker({ value, onChange, disabled, error }: AvatarPickerP
         </fieldset>
       ))}
       <fieldset className="avatar-options" disabled={disabled}>
-        <legend>Hair colour</legend>
+        <legend>Hair color</legend>
         <div className="avatar-tiles">
-          {HAIR_COLOUR_OPTIONS.map((slug) => {
-            const selected = (value.hairColour ?? DEFAULT_HAIR_COLOUR) === slug;
+          {HAIR_COLOR_OPTIONS.map((slug) => {
+            const selected = (value.hairColor ?? DEFAULT_HAIR_COLOR) === slug;
             return (
               <button
                 key={slug}
                 type="button"
                 className={selected ? 'avatar-tile selected' : 'avatar-tile'}
                 aria-pressed={selected}
-                aria-label={`Hair colour: ${HAIR_COLOURS[slug].name}`}
-                title={HAIR_COLOURS[slug].name}
-                onClick={() => onChange({ ...value, hairColour: slug })}
+                aria-label={`Hair color: ${HAIR_COLORS[slug].name}`}
+                title={HAIR_COLORS[slug].name}
+                onClick={() => onChange({ ...value, hairColor: slug })}
               >
-                <Avatar config={{ ...value, hairColour: slug }} size={AVATAR_SIZE.tile} />
+                <Avatar config={{ ...value, hairColor: slug }} size={AVATAR_SIZE.tile} />
               </button>
             );
           })}

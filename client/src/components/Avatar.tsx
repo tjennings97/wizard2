@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import {
   DEFAULT_AVATAR,
   SKIN_COLOURS,
-  hairColourHex,
+  hairColorHex,
   type AvatarConfig,
   type AvatarKey,
 } from '../../../server/src/shared/avatar';
@@ -77,7 +77,7 @@ export function Avatar({ config, size, label }: AvatarProps) {
     width: size,
     height: size,
     '--avatar-skin': skinColour(c.skin),
-    '--avatar-hair': hairColourHex(c.hairColour),
+    '--avatar-hair': hairColorHex(c.hairColor),
   } as CSSProperties;
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true as const };
   return (
