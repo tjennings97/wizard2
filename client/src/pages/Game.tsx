@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
@@ -20,6 +20,7 @@ import {
 import { canMoveCards, pageRect, settle, slide, sweep, travel, trickTimeline, type PageRect } from '../hooks/cardMotion';
 import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
+import { Stands } from '../components/Stands';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
 
 /** How long the round summary stays up before the next round shows (docs/design/ui-foundation.md). */
@@ -204,8 +205,33 @@ function useAspect(): [(el: HTMLElement | null) => void, number] {
   return [setEl, aspect];
 }
 
+/** Whether spectators' heads show around the table: per device (localStorage), on unless turned off. */
+const STANDS_KEY = 'wizard:showSpectatorsOnTable';
+
+function useShowStands(): [boolean, () => void] {
+  const [show, setShow] = useState(() => {
+    try {
+      return localStorage.getItem(STANDS_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () =>
+    setShow((was) => {
+      try {
+        if (was) localStorage.setItem(STANDS_KEY, '0');
+        else localStorage.removeItem(STANDS_KEY);
+      } catch {
+        // Storage blocked (private mode): the choice lasts until the page closes.
+      }
+      return !was;
+    });
+  return [show, toggle];
+}
+
 function Board({ game }: { game: GameView }) {
   const { user } = useAuth();
+  const [showStands, toggleStands] = useShowStands();
   const { playCard } = useGame();
   const { toast } = useToast();
   const me = user?.id ?? '';
@@ -257,6 +283,7 @@ function Board({ game }: { game: GameView }) {
           </span>
           <span className="muted">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</span>
           {game.isSpectator && <span className="badge">Spectating</span>}
+          <Watching game={game} me={me} showStands={showStands} onToggleStands={toggleStands} />
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
@@ -271,6 +298,7 @@ function Board({ game }: { game: GameView }) {
       <section className={order.length >= 7 ? 'round-table crowded' : 'round-table'} aria-label="Table" ref={tableRef}>
         <div className="felt" aria-hidden="true" />
         <Trump game={game} />
+        {showStands && <Stands spectators={game.spectators} me={me} layoutKey={`${order.map(({ seat }) => seat.userId).join()}|${aspect}`} />}
         <TrickArea game={game} me={me} positions={positions} handRects={handRects} />
         <ol className="seats" aria-label="Players, clockwise">
           {order.map(({ seat, pos }) => (
@@ -318,6 +346,62 @@ function bidProgress(seat: SeatView): string {
   if (need > 0) return `${base} · Need ${need} more`;
   if (need < 0) return `${base} · ${-need} over`;
   return `${base} · On target`;
+}
+
+/**
+ * Who is watching: "Watching 2" in the header opens the list of names under it (a tap, never a
+ * hover). Hidden while nobody is watching. The list follows user_joined / user_left.
+ */
+function Watching({ game, me, showStands, onToggleStands }: { game: GameView; me: string; showStands: boolean; onToggleStands: () => void }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const n = game.spectators.length;
+  useEffect(() => {
+    if (n === 0) setOpen(false);
+  }, [n]);
+  if (n === 0) return null;
+  return (
+    <span className="watching" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+      <button
+        type="button"
+        className="ghost watching-toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <EyeIcon />
+        Watching <strong>{n}</strong>
+      </button>
+      {open && (
+        <div id={listId} className="watching-list">
+          <ul aria-label="Spectators">
+            {game.spectators.map((s) => (
+              <li key={s.userId}>
+                <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
+                <span>
+                  {s.displayName}
+                  {s.userId === me ? ' (you)' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" role="switch" aria-checked={showStands} className="ghost stands-switch" onClick={onToggleStands}>
+            <span>Show on table</span>
+            <span className="switch-track" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg className="eye-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" />
+    </svg>
+  );
 }
 
 function TimeWarning({ endsAt }: { endsAt: string }) {

@@ -18,6 +18,8 @@ export const AVATAR_SIZE = {
   scoreboard: 32,
   /** The profile link in the lobby header. */
   header: 28,
+  /** A spectator's head around the game table (components/Stands.tsx). */
+  stand: 28,
 } as const;
 
 type LayerKey = Exclude<AvatarKey, 'skin'>;

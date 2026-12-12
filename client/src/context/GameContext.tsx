@@ -57,6 +57,12 @@ export interface LastTrick {
   trickNumber: number;
 }
 
+export interface SpectatorView {
+  userId: string;
+  displayName: string;
+  avatarConfig: AvatarConfig;
+}
+
 export interface TrickView {
   trickNumber: number;
   /** Who leads (plays first). */
@@ -92,6 +98,8 @@ export interface GameView {
   /** Display name of everyone who has played in this game, including players who left. */
   names: Record<string, string>;
   isSpectator: boolean;
+  /** Who is watching, in the order they arrived (you included, if you are watching). */
+  spectators: SpectatorView[];
   roundNumber: number;
   dealerId: string | null;
   trumpCard: Card | null;
@@ -157,7 +165,18 @@ export const ABANDON_MESSAGES: Record<AbandonReason, string> = {
 
 type Action =
   | { type: 'reset' }
-  | { type: 'game_started'; seq: number; userId: string; gameId: string; roomId: string; roundCount: number; bidRule: BidRule; players: PlayerSummary[] }
+  | {
+      type: 'game_started';
+      seq: number;
+      userId: string;
+      gameId: string;
+      roomId: string;
+      roundCount: number;
+      bidRule: BidRule;
+      players: PlayerSummary[];
+      spectators: SpectatorView[];
+    }
+  | { type: 'spectator_joined'; seq: number; spectator: SpectatorView }
   | { type: 'round_started'; seq: number; roundNumber: number; dealerId: string; trumpSuit: Suit | null; trumpCard: Card | null }
   | { type: 'hand_dealt'; seq: number; hand: Card[]; roundNumber: number }
   | { type: 'trump_revealed'; seq: number; trumpSuit: Suit | null; trumpCard: Card | null; trumpSource: TrumpSource }
@@ -199,6 +218,7 @@ const INCREMENTAL = new Set<Action['type']>([
   'player_disconnected',
   'player_reconnected',
   'user_left',
+  'spectator_joined',
 ]);
 
 export const sameCard = (a: Card, b: Card) => a.type === b.type && a.suit === b.suit && a.rank === b.rank;
@@ -270,6 +290,8 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
       ...Object.fromEntries(view.players.map((p) => [p.userId, p.displayName])),
     },
     isSpectator: view.viewerUserId === null,
+    // Older servers omit it: keep what we had.
+    spectators: (view.spectators ?? same?.spectators ?? []).map((s) => ({ userId: s.userId, displayName: s.displayName, avatarConfig: s.avatarConfig })),
     roundNumber: view.currentRound,
     dealerId: view.dealerUserId,
     trumpCard: view.trumpCard,
@@ -365,6 +387,7 @@ function reducer(state: State, action: Action): State {
       })),
       names: Object.fromEntries(action.players.map((p) => [p.user_id, p.display_name])),
       isSpectator: !action.players.some((p) => p.user_id === action.userId),
+      spectators: action.spectators,
       roundNumber: 0,
       dealerId: null,
       trumpCard: null,
@@ -554,7 +577,13 @@ function reducer(state: State, action: Action): State {
         ...next,
         seats: next.seats.map((s) => (s.userId === action.playerId ? { ...s, connected: true, reconnectDeadline: null } : s)),
       };
+    case 'spectator_joined':
+      return {
+        ...next,
+        spectators: [...next.spectators.filter((s) => s.userId !== action.spectator.userId), action.spectator],
+      };
     case 'user_left': {
+      if (action.role === 'spectator') return { ...next, spectators: next.spectators.filter((s) => s.userId !== action.playerId) };
       if (action.role !== 'player') return next;
       // Once the game has ended the table is final: players leaving for the lobby must not
       // drop their seats, or the results screen loses their names and scores.
@@ -653,7 +682,14 @@ const PING_INTERVAL_MS = 15_000;
 const GameContext = createContext<GameValue | null>(null);
 
 type Payloads = {
-  game_started: { game_id: string; room_id: string; round_count: number; bid_rule: BidRule; players: PlayerSummary[] };
+  game_started: {
+    game_id: string;
+    room_id: string;
+    round_count: number;
+    bid_rule: BidRule;
+    players: PlayerSummary[];
+    spectators?: { user_id: string; display_name: string; avatar_config: AvatarConfig }[];
+  };
   round_started: { round_number: number; dealer_id: string; trump_suit: Suit | null; trump_card: Card | null };
   hand_dealt: { hand: Card[]; round_number: number };
   trump_revealed: { trump_suit: Suit | null; trump_card: Card | null; trump_source: TrumpSource };
@@ -669,7 +705,7 @@ type Payloads = {
   player_disconnected: { player_id: string; reconnect_deadline: string };
   player_reconnected: { player_id: string };
   user_left: { user_id: string; role: string; reason: string };
-  user_joined: unknown;
+  user_joined: { user_id: string; display_name: string; avatar_config: AvatarConfig; role: string };
   continue_or_end_request: { remaining_player_ids: string[]; decision_deadline: string };
   game_time_warning: { game_id: string; ends_at: string; minutes_remaining: number };
   game_abandoned: { reason: AbandonReason; game_id: string };
@@ -729,7 +765,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
     on('game_started', (p, seq) => {
       lastSeqRef.current = seq;
-      dispatch({ type: 'game_started', seq, userId, gameId: p.game_id, roomId: p.room_id, roundCount: p.round_count, bidRule: p.bid_rule, players: p.players });
+      dispatch({
+        type: 'game_started',
+        seq,
+        userId,
+        gameId: p.game_id,
+        roomId: p.room_id,
+        roundCount: p.round_count,
+        bidRule: p.bid_rule,
+        players: p.players,
+        spectators: (p.spectators ?? []).map((s) => ({ userId: s.user_id, displayName: s.display_name, avatarConfig: s.avatar_config })),
+      });
     });
     on(
       'round_started',
@@ -784,8 +830,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (gameRef.current) track(seq);
       dispatch({ type: 'user_left', seq, userId, playerId: p.user_id, role: p.role, reason: p.reason });
     });
-    on('user_joined', (_p, seq) => {
+    on('user_joined', (p, seq) => {
+      // Outside a game user_joined is a room event with the socket's own seq: not tracked here.
       if (gameRef.current) track(seq);
+      // Dispatched even before the game has rendered (it may follow game_started or a snapshot
+      // before React commits); the reducer drops it when there is no game.
+      if (p.role === 'spectator') {
+        dispatch({ type: 'spectator_joined', seq, spectator: { userId: p.user_id, displayName: p.display_name, avatarConfig: p.avatar_config } });
+      }
     });
     on(
       'continue_or_end_request',

@@ -127,6 +127,8 @@ async function onConnection(realtime: Realtime, rooms: RoomService, socket: AppS
     const roomId = socket.data.roomId;
     if (roomId !== null && !realtime.isInRoom(roomId, user.id)) {
       rooms.games.playerDisconnected(roomId, user.id).catch((err) => realtime.logError(socket, err, 'player disconnect handling failed'));
+      // A spectator's last socket: they are removed from the room unless they are back in time.
+      rooms.games.spectatorDisconnected(roomId, user.id).catch((err) => realtime.logError(socket, err, 'spectator disconnect handling failed'));
     }
     // Rooms are already left by now; another tab may still hold the user's lobby presence.
     if (socket.data.roomId === null && !realtime.isInLobby(user.id)) realtime.broadcastPresence();

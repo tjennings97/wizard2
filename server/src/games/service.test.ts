@@ -61,6 +61,9 @@ function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1, options: GameSer
     playerTimedOut: jest.fn(async (roomId: string, userId: string) => {
       await service.userLeft(roomId, userId, 'timeout', { user_id: userId, role: 'player', reason: 'timeout' });
     }),
+    spectatorTimedOut: jest.fn(async (roomId: string, userId: string) => {
+      await service.userLeft(roomId, userId, 'timeout', { user_id: userId, role: 'spectator', reason: 'timeout' });
+    }),
   };
   service.setLifecycle(lifecycle);
   const game = new Game({

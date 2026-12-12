@@ -409,12 +409,22 @@ export class RoomService implements GameLifecycle {
    * in progress (they quit meanwhile, or the game ended).
    */
   async playerTimedOut(roomId: string, userId: string): Promise<void> {
+    await this.timedOut(roomId, userId, 'player');
+  }
+
+  /** A spectator of the game in progress did not come back within the reconnection window. */
+  async spectatorTimedOut(roomId: string, userId: string): Promise<void> {
+    await this.timedOut(roomId, userId, 'spectator');
+  }
+
+  /** Marks the member left of a game in progress and broadcasts user_left (reason "timeout"). */
+  private async timedOut(roomId: string, userId: string, role: MemberRole): Promise<void> {
     const room = await db.transaction(async (trx) => {
       await lockUser(trx, userId);
       const row = await lockRoom(trx, roomId);
       if (!row || row.state !== 'in_progress') return null;
       const left = await trx('room_members')
-        .where({ room_id: roomId, user_id: userId, role: 'player' })
+        .where({ room_id: roomId, user_id: userId, role })
         .whereNull('left_at')
         .update({ left_at: trx.fn.now() });
       if (left === 0) return null;
@@ -422,9 +432,9 @@ export class RoomService implements GameLifecycle {
     });
     if (!room) return;
 
-    logger.info({ userId, roomId }, 'player timed out of the game');
+    logger.info({ userId, roomId, role }, `${role} timed out of the game`);
     await this.notify(async () => {
-      await this.notifier.userLeftRoom(userId, 'player', room, 'timeout');
+      await this.notifier.userLeftRoom(userId, role, room, 'timeout');
       await this.notifier.lobbyChanged();
     });
   }
@@ -487,7 +497,10 @@ export class RoomService implements GameLifecycle {
     this.cancelTimeout(roomId);
     for (const m of room.members) this.cancelAway(m.userId);
     await this.notify(async () => {
-      await this.games.launch(game, started, { userId, traceId });
+      const spectators = room.members
+        .filter((m) => m.role === 'spectator')
+        .map((m) => ({ userId: m.userId, displayName: m.displayName, avatarConfig: m.avatarConfig }));
+      await this.games.launch(game, started, { userId, traceId }, spectators);
       await this.notifier.lobbyChanged();
     });
     return room;
