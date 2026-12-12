@@ -13,6 +13,7 @@ import type {
   TrumpSource,
 } from '../api/types';
 import type { Envelope } from '../socket/client';
+import { noteServerTime } from '../socket/serverClock';
 import { useAuth } from './AuthContext';
 import { useRealtime } from './SocketContext';
 
@@ -564,6 +565,7 @@ function reducer(state: State, action: Action): State {
         roundSummary: null,
         playRequest: null,
         bidRequest: null,
+        bidTurn: null,
         trumpRequest: false,
         decision: null,
         gameOver: { status: action.status, finalScores: action.finalScores, winnerIds: action.winnerIds, closesAt: action.closesAt },
@@ -578,6 +580,7 @@ function reducer(state: State, action: Action): State {
         roundSummary: null,
         playRequest: null,
         bidRequest: null,
+        bidTurn: null,
         trumpRequest: false,
         decision: null,
       };
@@ -771,6 +774,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
     const on = <E extends keyof Payloads>(event: E, handle: (payload: Payloads[E], seq: number) => void, broadcast = false) => {
       const h = (envelope: Envelope<Payloads[E]>) => {
+        // Countdowns run on the server's clock (see serverClock).
+        noteServerTime(envelope.timestamp);
         if (broadcast) track(envelope.seq);
         handle(envelope.payload, envelope.seq);
       };

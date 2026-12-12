@@ -4,9 +4,10 @@
  * calls); the socket side is a recording notifier. Real sockets and Postgres are covered in
  * drops.int.test.ts.
  */
-import { Card, Deck, Game, Player, type DeckFactory } from '../engine';
+import { Card, Deck, EngineError, Game, Player, type DeckFactory } from '../engine';
 import * as queries from './queries';
 import { AUTO_PLAY_MS, BID_TIME_MS, GameService, type GameLifecycle, type GameServiceOptions } from './service';
+import { ROUND_END_HOLD_MS } from '../shared/roundEnd';
 import { DEFAULT_AVATAR } from '../shared/avatar';
 
 jest.mock('../logger', () => {
@@ -448,6 +449,45 @@ describe('the 2-minute bid timer', () => {
     await jest.advanceTimersByTimeAsync(BID_TIME_MS);
     const dealer = t.room('bid_placed').slice(before).at(-1)!;
     expect(dealer.payload).toMatchObject({ player_id: 'b', bid: 1, auto_bid: true, bid_turn: null });
+  });
+
+  it("drops, without an error, the player's own bid arriving just after one was placed for them", async () => {
+    const t = setup(undefined, 1, { autoPlayMs: 24 * 60 * MIN });
+    await t.service.launch(t.game, t.game.startRound());
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('bid_placed')[0].payload).toMatchObject({ player_id: 'b', auto_bid: true });
+    await t.service.placeBid('r1', t.ctx('b'), 1);
+    expect(t.sent.filter((e) => e.to === 'b' && e.event === 'invalid_bid_error')).toHaveLength(0);
+    // Long after, a stray bid is an ordinary error again.
+    await jest.advanceTimersByTimeAsync(30 * SEC);
+    await t.service.placeBid('r1', t.ctx('b'), 1);
+    expect(t.sent.filter((e) => e.to === 'b' && e.event === 'invalid_bid_error')).toHaveLength(1);
+  });
+
+  it('re-opens the turn if the engine refuses the automatic bid, sending no error to the idle player', async () => {
+    const t = setup(undefined, 1, { autoPlayMs: 24 * 60 * MIN });
+    await t.service.launch(t.game, t.game.startRound());
+    jest.spyOn(t.game, 'placeBid').mockImplementationOnce(() => {
+      throw new EngineError('INVALID_BID', 'refused for the test');
+    });
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('bid_placed')).toHaveLength(0);
+    expect(t.sent.filter((e) => e.event === 'invalid_bid_error')).toHaveLength(0);
+    const requests = t.sent.filter((e) => e.to === 'b' && e.event === 'bid_request');
+    expect(requests).toHaveLength(2);
+    expect(requests[1].payload.deadline).toBe('2026-11-26T12:04:00.000Z');
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('bid_placed')[0].payload).toMatchObject({ player_id: 'b', bid: 0, auto_bid: true });
+  });
+
+  it(`gives the first bidder of a round after a scored round ${ROUND_END_HOLD_MS / SEC} s more, for the round summary`, async () => {
+    const t = setup(undefined, 2, { autoPlayMs: AUTO_PLAY_MS });
+    await t.service.launch(t.game, t.game.startRound());
+    for (const id of ['b', 'c', 'a']) await t.service.placeBid('r1', t.ctx(id), 0);
+    await jest.advanceTimersByTimeAsync(3 * AUTO_PLAY_MS); // round 1's three cards play themselves
+    expect(t.room('round_complete')).toHaveLength(1);
+    const [, round2] = t.room('trump_revealed');
+    expect(Date.parse(round2.payload.bid_turn.deadline) - Date.now()).toBe(BID_TIME_MS + ROUND_END_HOLD_MS);
   });
 
   it('clears the turn when the round is re-dealt after a drop: the new first bidder gets a fresh deadline', async () => {

@@ -80,7 +80,7 @@ The selected mode is visible to all players in the room before and during the ga
 
 **Bid locked:** A bid cannot be changed after it is submitted.
 
-**Bid timer:** Each player has 2 minutes to bid from the moment it is their turn; the countdown shows on their seat for everyone and under their bid buttons. If time runs out, the server bids for them: **0**, or **1** when 0 is the dealer's forbidden bid under uneven bidding. The timer runs whether or not the player is connected, separately from the 2-minute reconnection window, and a round re-dealt after a player drop starts a fresh turn. Declaring trump and playing cards have no timer.
+**Bid timer:** Each player has 2 minutes to bid from the moment it is their turn; the countdown shows on their seat for everyone and under their bid buttons. If time runs out, the server bids for them: **0**, or **1** when 0 is the dealer's forbidden bid under uneven bidding. The timer runs whether or not the player is connected, separately from the 2-minute reconnection window, and a round re-dealt after a player drop starts a fresh turn. The first bidder of each new round gets 5 seconds more, the time the round summary is on screen. Declaring trump and playing cards have no timer.
 
 ## Trick-Taking Phase
 

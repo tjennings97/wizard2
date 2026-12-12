@@ -152,7 +152,7 @@ The server broadcasts most events to all players in the session. Unicast events 
 | --- | --- | --- |
 | `round_started` | All | `round_number: integer`, `dealer_id: string`, `trump_suit: string\|null`, `trump_card: Card\|null` — `trump_card` is the flipped card, `null` when every card was dealt and nothing is flipped. `trump_suit` is `null` for a Jester, a Wizard (until the dealer declares) and no flip. `Card` is `{ suit: string\|null, rank: integer\|null, type: "suited"\|"wizard"\|"jester" }` (rank 2–14, Ace = 14; Wizards and Jesters have no suit or rank) |
 | `hand_dealt` | **U** | `hand: Card[]`, `round_number: integer` — each player gets only their own hand, after `round_started`; never sent to spectators |
-| `trump_revealed` | All | `round_number: integer`, `trump_suit: string\|null`, `trump_card: Card\|null`, `trump_source: "flip"\|"declaration"\|null`, `bid_turn: { player_id, deadline } | null` (whose bid it is first and when the server bids for them, ISO-8601, 2 minutes on) — trump is settled for the round and bidding starts. Sent right after the `hand_dealt` events for a suited card (`flip`), a Jester (`trump_suit: null`, `trump_source: null`) and no flip (`trump_card: null`); after the dealer's `select_trump` for a Wizard (`declaration`) |
+| `trump_revealed` | All | `round_number: integer`, `trump_suit: string\|null`, `trump_card: Card\|null`, `trump_source: "flip"\|"declaration"\|null`, `bid_turn: { player_id, deadline } \| null` (whose bid it is first and when the server bids for them, ISO-8601: 2 minutes on, plus 5 s in a round that follows a scored round, while the client shows the last trick and the round summary) — trump is settled for the round and bidding starts. Sent right after the `hand_dealt` events for a suited card (`flip`), a Jester (`trump_suit: null`, `trump_source: null`) and no flip (`trump_card: null`); after the dealer's `select_trump` for a Wizard (`declaration`) |
 | `trump_selection_request` | **U** | `player_id` (the dealer), `round_number: integer` — sent only when the turned-up trump card is a Wizard; dealer must respond with `select_trump`. Other players learn of it from `round_started` (`trump_card` is a Wizard, `trump_suit` is `null`) |
 
 ### Bidding Phase
@@ -160,7 +160,7 @@ The server broadcasts most events to all players in the session. Unicast events 
 | Event | Broadcast | Key Payload Fields |
 | --- | --- | --- |
 | `bid_request` | **U** | `player_id`, `round_number`, `bids_so_far: BidEntry[]`, `hand_size: integer`, `allowed_bids: integer[]`, `deadline: ISO-8601` (when the server bids for them, as in the `bid_turn` that started this turn) — to the next bidder only, starting left of the dealer; the dealer bids last. `BidEntry` is `{ player_id, bid }`, in bidding order. `allowed_bids` is `0…round_number`, minus the one bid that would make the total equal the trick count when the dealer bids under the uneven rule in round 2 or later (round 1 is exempt) |
-| `bid_placed` | All | `player_id`, `bid: integer`, `auto_bid: boolean` (`true` when the bidder's 2 minutes ran out and the server bid for them), `bid_turn: { player_id, deadline } | null` (the next bidder's turn and deadline; `null` after the last bid, when `all_bids_placed` follows) |
+| `bid_placed` | All | `player_id`, `bid: integer`, `auto_bid: boolean` (`true` when the bidder's 2 minutes ran out and the server bid for them), `bid_turn: { player_id, deadline } \| null` (the next bidder's turn and deadline; `null` after the last bid, when `all_bids_placed` follows) |
 | `all_bids_placed` | All | `bids: BidEntry[]` — every player has bid, in bidding order; trick play begins |
 
 ### Trick-Playing Phase
@@ -243,7 +243,7 @@ Spectator joins and leaves are broadcast to the room like players': `user_joined
 | --- | --- | --- |
 | No `ping` from client | 30 s | Treated as a disconnect: `player_disconnected`, then the 2-minute reconnection window |
 | Disconnected player does not rejoin | 2 min after `player_disconnected` | `user_left` (timeout), then the player-drop rules |
-| A player does not bid | 2 min after their bidding turn starts (`bid_turn.deadline`) | The server bids for them: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). Runs whether or not they are connected, separately from the reconnection window; a re-deal starts a fresh turn |
+| A player does not bid | 2 min after their bidding turn starts (`bid_turn.deadline`) | The server bids for them: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). Runs whether or not they are connected, separately from the reconnection window; a re-deal starts a fresh turn. The first bidder of a round that follows a scored round gets 5 s more (the client's end-of-round pause, `ROUND_END_HOLD_MS`). A `place_bid` from that player arriving within 10 s after the bid placed for them is dropped without `invalid_bid_error`. Deadlines are server instants: clients count down by the server's clock, estimated from each envelope's `timestamp` |
 | The last two players do not both answer `continue_or_end_request` | 60 s after it | Treated as end: `game_over` (`status: "incomplete"`) |
 | Game running | 2 h 45 min after `game_started` | `game_time_warning` |
 | Game running | 3 h after `game_started` | `game_abandoned` (`reason: "time_limit"`) |

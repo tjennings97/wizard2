@@ -18,6 +18,7 @@ import {
   type Trick,
 } from '../engine';
 import { logger } from '../logger';
+import { ROUND_END_HOLD_MS } from '../shared/roundEnd';
 import { gamesCompletedTotal, gamesStartedTotal, wsReconnectionsTotal } from '../metrics/registry';
 import type { RoomConfig } from '../rooms/rules';
 import {
@@ -121,6 +122,9 @@ export const AUTO_PLAY_MS = 1500;
  */
 export const BID_TIME_MS = 2 * 60 * 1000;
 
+/** A player's own bid this soon after one was placed for them is dropped without an error. */
+const LATE_BID_GRACE_MS = 10 * 1000;
+
 /** A game lasts at most this long from game_started. */
 export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 
@@ -212,6 +216,8 @@ class LiveGame {
   autoPlayTimer: NodeJS.Timeout | null = null;
   /** The bidding turn in progress and its deadline (startBidTurn); null outside bidding. */
   bidTurn: { userId: string; deadline: Date; timer: NodeJS.Timeout | null } | null = null;
+  /** The last bid placed for a player whose time ran out, so their own bid arriving just after is dropped quietly. */
+  lastAutoBid: { userId: string; at: number } | null = null;
   limitTimer: NodeJS.Timeout | null = null;
 
   constructor(readonly game: Game) {}
@@ -702,11 +708,22 @@ export class GameService {
       result = game.placeBid(userId, bid as number);
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;
+      if (autoBid) {
+        logger.error({ err, ...this.logFields(live, ctx), bid, event: 'game.auto_bid_failed' }, 'automatic bid refused by the engine');
+        await this.reopenBidTurn(live, ctx);
+        return;
+      }
+      // Their own bid, just after their time ran out and one was placed for them: that bid stands,
+      // and an error now would only confuse them.
+      const late = live.lastAutoBid;
+      const tooLate = err.code === 'ALREADY_BID' || err.code === 'NOT_YOUR_TURN' || err.code === 'INVALID_PHASE';
+      if (tooLate && late?.userId === userId && Date.now() - late.at < LATE_BID_GRACE_MS) return;
       await this.publish(live, ctx, [
         { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, err.message) },
       ]);
       return;
     }
+    if (autoBid) live.lastAutoBid = { userId, at: Date.now() };
 
     const round = game.currentRound!;
     const turn = result.biddingComplete ? this.clearBidTurn(live) : this.startBidTurn(live);
@@ -763,23 +780,40 @@ export class GameService {
    * 1 when 0 is forbidden to them), and the bid_turn the broadcast that opens it carries. Replaces
    * any earlier turn's timer. A bid of their own first wins: the timer finds the turn has moved on.
    */
-  private startBidTurn(live: LiveGame): { player_id: string; deadline: string } {
+  private startBidTurn(live: LiveGame, extraMs = 0): { player_id: string; deadline: string } {
     this.clearBidTurn(live);
     const userId = live.game.currentRound!.currentBidderId!;
-    const turn: NonNullable<LiveGame['bidTurn']> = { userId, deadline: new Date(Date.now() + this.bidTimeMs), timer: null };
+    const ms = this.bidTimeMs + extraMs;
+    const turn: NonNullable<LiveGame['bidTurn']> = { userId, deadline: new Date(Date.now() + ms), timer: null };
     turn.timer = setTimeout(() => {
       this.runTimer(live, 'auto-bid', async () => {
         const game = live.game;
         if (live.bidTurn !== turn || live.ended || game.phase !== 'bidding' || game.currentRound?.currentBidderId !== userId) return;
         const allowed = game.currentRound.allowedBids(userId);
         const bid = allowed.includes(0) ? 0 : allowed.includes(1) ? 1 : allowed[0];
-        logger.info({ ...this.logFields(live, { userId, traceId: null }), bid, event: 'game.auto_bid' }, 'bid time ran out');
-        await this.applyBid(live, { userId, traceId: null }, bid, true);
+        const ctx = { userId, traceId: null };
+        if (bid === undefined) {
+          // Not expected: the engine offers no bid to the player whose turn it is.
+          logger.error({ ...this.logFields(live, ctx), event: 'game.auto_bid_failed' }, 'no bid to place for the player');
+          await this.reopenBidTurn(live, ctx);
+          return;
+        }
+        logger.info({ ...this.logFields(live, ctx), bid, event: 'game.auto_bid' }, 'bid time ran out');
+        await this.applyBid(live, ctx, bid, true);
       });
-    }, this.bidTimeMs);
+    }, ms);
     turn.timer.unref();
     live.bidTurn = turn;
     return { player_id: userId, deadline: turn.deadline.toISOString() };
+  }
+
+  /**
+   * The automatic bid could not be placed (not expected). Give the bidder a fresh turn rather than
+   * leave the game waiting with the clock at 0:00: a new deadline, sent to them in bid_request.
+   */
+  private async reopenBidTurn(live: LiveGame, ctx: ActionContext): Promise<void> {
+    this.startBidTurn(live);
+    await this.publish(live, ctx, [this.bidRequest(live)]);
   }
 
   /** Ends the bidding turn in progress, if any. Returns null (no bid_turn) for payloads. */
@@ -1009,7 +1043,8 @@ export class GameService {
         logger.error({ err, ...this.logFields(live, ctx), roundNumber: rc.roundNumber + 1 }, 'next round deal failed');
         return { out, closesAt: null };
       }
-      out.push(...this.openRound(live, started));
+      // The client shows the last trick and the round summary before this round's events.
+      out.push(...this.openRound(live, started, ROUND_END_HOLD_MS));
       return { out, closesAt: null };
     }
 
@@ -1159,7 +1194,7 @@ export class GameService {
     const game = live.game;
     if (game.phase !== 'round_end' || !game.hasMoreRounds) return [];
     try {
-      return this.openRound(live, game.startRound());
+      return this.openRound(live, game.startRound(), ROUND_END_HOLD_MS);
     } catch (err) {
       logger.error({ err, ...this.logFields(live, ctx) }, 'deal after drop failed');
       return [];
@@ -1302,9 +1337,10 @@ export class GameService {
   /**
    * The events that open a dealt round: round_started, hand_dealt to each player, then either
    * trump_selection_request to the dealer (Wizard flipped) or trump_revealed and the first
-   * bid_request (suited card, Jester, or no card left to flip).
+   * bid_request (suited card, Jester, or no card left to flip). `holdMs` is added to the first
+   * bidder's time when the client will show the previous round's end first (ROUND_END_HOLD_MS).
    */
-  private openRound(live: LiveGame, started: RoundStarted): Outbound[] {
+  private openRound(live: LiveGame, started: RoundStarted, holdMs = 0): Outbound[] {
     const game = live.game;
     const round = game.currentRound!;
     live.roundStartedAt = new Date();
@@ -1344,7 +1380,7 @@ export class GameService {
         payload: { player_id: started.dealerId, round_number: started.roundNumber },
       });
     } else {
-      const turn = this.startBidTurn(live);
+      const turn = this.startBidTurn(live, holdMs);
       out.push(
         {
           to: 'room',

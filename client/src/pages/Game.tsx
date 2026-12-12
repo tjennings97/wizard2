@@ -22,9 +22,10 @@ import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { Stands } from '../components/Stands';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
+import { ROUND_SUMMARY_MS } from '../../../server/src/shared/roundEnd';
+import { serverNow } from '../socket/serverClock';
 
 /** How long the round summary stays up before the next round shows (docs/design/ui-foundation.md). */
-const ROUND_SUMMARY_MS = 3000;
 
 /** "1:05" for 65 seconds. */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -287,11 +288,7 @@ function Board({ game }: { game: GameView }) {
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
-        {stalled && (
-          <p className="banner warn" role="status">
-            Game paused: waiting for {stalled.userId === me ? 'you' : stalled.displayName} to reconnect.
-          </p>
-        )}
+        {stalled && <StalledBanner seat={stalled} me={me} bidDeadline={game.bidTurn?.userId === stalled.userId ? game.bidTurn.deadline : null} />}
         {game.notice && <GameNotice text={game.notice} />}
       </div>
 
@@ -424,6 +421,39 @@ function GameNotice({ text }: { text: string }) {
         Dismiss
       </button>
     </p>
+  );
+}
+
+/**
+ * Whose turn it is, and they are away. While they are bidding the game is not paused: their bid
+ * is placed for them when their bid clock runs out, so the banner says when. Otherwise (declaring
+ * trump, playing a card) the game waits for them.
+ */
+function StalledBanner({ seat, me, bidDeadline }: { seat: SeatView; me: string; bidDeadline: string | null }) {
+  const name = seat.userId === me ? 'you' : seat.displayName;
+  if (!bidDeadline) {
+    return (
+      <p className="banner warn" role="status">
+        Game paused: waiting for {name} to reconnect.
+      </p>
+    );
+  }
+  return (
+    <p className="banner warn" role="status">
+      <AwayBidLine name={seat.userId === me ? null : seat.displayName} deadline={bidDeadline} />
+    </p>
+  );
+}
+
+/** `name` null: it is you (a reconnecting moment before your seat shows connected again). */
+function AwayBidLine({ name, deadline }: { name: string | null; deadline: string }) {
+  const left = useSecondsLeft(deadline, 0);
+  const time = <strong>{clock(left)}</strong>;
+  if (name === null) return <>Bid within {time}, or a bid is placed for you.</>;
+  return (
+    <>
+      {name} is away. If they don't return, a bid is placed for them in {time}.
+    </>
   );
 }
 
@@ -1250,12 +1280,16 @@ function Delta({ value }: { value: number }) {
 }
 
 /** Seconds left until `iso`, ticking. */
+/**
+ * Whole seconds until `iso` (a server deadline), by the server's clock so a device whose clock is
+ * off still counts down to the right moment. Without a deadline, `fallbackMs` from first render.
+ */
 function useSecondsLeft(iso: string | null, fallbackMs: number): number {
-  const [target] = useState(() => (iso ? Date.parse(iso) : Date.now() + fallbackMs));
+  const [target] = useState(() => (iso ? Date.parse(iso) : serverNow() + fallbackMs));
   const end = iso ? Date.parse(iso) : target;
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 250);
+    const t = setInterval(() => setNow(serverNow()), 250);
     return () => clearInterval(t);
   }, []);
   return Math.max(0, Math.ceil((end - now) / 1000));
