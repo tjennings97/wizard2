@@ -31,7 +31,31 @@ Each entry has:
 
 Steps a merged PR needs at the next release. Add a line per step, naming the PR; the release clears them.
 
-- **Hair color (`hair-colour` branch):** in the release entry's deploy notes, record that this release is the earliest a rollback may go to without breaking avatar saves: code from before it rejects the new `hairColor` key, so after a rollback past it, players who chose a hair color get `400 VALIDATION_ERROR` ("Unknown key: hairColor") when saving their avatar until this release is redeployed. Avatars still display. No migration, no data change.
+None.
+
+## release-2026-12-12: Player feedback
+
+**Deployed:** _planned 2026-12-12_ · commit _the merge of this entry's PR_ · tag `release-2026-12-12` _(fill in the commit at deploy, 2026-12-12; rename the entry if it goes out on another day)_
+
+The first release after launch: the changes players asked for since launch, merged in #30–#39.
+
+**Contents**
+- **Hand (#37):** the hand is laid out as stacked fans: rows of 7, filled in order (20 cards: 7, 7, 6), cards overlapping so each row shows the full rank of the row above. One tap still plays a card.
+- **Bid timer (#38):** each bidding turn lasts 2 minutes, counted down on the bidder's seat for everyone and under their bid buttons. When it runs out the server bids 0 for them (1 for a dealer who may not bid 0). It runs while the player is away; the banner then says when their bid will be placed instead of "Game paused". The first bidder after a round summary gets 5 s more. Declaring trump and playing have no timer.
+- **Trick play (#34):** the card currently winning the trick has a thin gold ring. A player's last card is played for them after 1.5 s ("Playing your last card… Tap it to play now."), even while away.
+- **Spectators (#35):** "Watching n" in the game header lists who is watching. Their avatar heads float around the table (switch "Show on table" in that list, on by default, per device); hover or tap a head for the name. A spectator whose connection drops during a game is removed from the room after 2 minutes, like a player.
+- **Rooms (#33, #39):** the round selector never offers more than 20 (it offered up to 60 before a third player joined). **New rooms default to uneven bidding**; the host can still choose open. Regular players will notice this.
+- **Avatars (#36):** a hair color choice: Black (everyone's color until now, and the default), Dark brown, Brown, Auburn, Blonde, Grey.
+- **Smaller fixes:** the Jester is a blue E, no longer a red J that looked like the Jack of hearts (#32). Someone who joins or reconnects after a player went away now sees that player's reconnect countdown, not just "Away" (#31). Action errors name players instead of showing user ids ("Not yet: it's Sam's turn to play.") (#39). Countdowns follow the server's clock, so a phone with a wrong clock still shows the right time left (#38).
+- **Server and protocol:** all additions to existing events, no new event names: `card_played` (`current_winner_id`, `auto_played`), `trump_revealed` and `bid_placed` (`bid_turn`), `bid_placed` (`auto_bid`), `bid_request` (`deadline`), `game_started` (`spectators`), `state_snapshot` (`reconnectDeadline` per player, `spectators`, `bidTurn`, `currentWinnerUserId` per trick). The event log marks automatic plays and bids (`autoPlayed`, `autoBid`) so they can be left out of bot training. `avatarConfig` accepts an optional `hairColor`.
+- **Docs (#30):** manual releases (automatic deploys off), this releases file, weekly manual backups on the Hobby plan; the specs updated with each change above.
+
+**Migrations:** none. `avatar_config` rows without `hairColor` are drawn as before; nothing is rewritten.
+
+**Deploy notes:**
+- No variables or settings change.
+- **Rollback floor (from #36):** this is the earliest release a rollback may go to without breaking avatar saves. Code from before it rejects the new `hairColor` key, so after a rollback past it, players who chose a hair color get `400 VALIDATION_ERROR` ("Unknown key: hairColor") when saving their avatar, until this release is deployed again. Avatars still display. No data is changed either way.
+- Browsers that loaded the old client before the deploy keep working against the new server (every protocol change is an added field) until they reload.
 
 ## release-2026-12-01: Launch
 
