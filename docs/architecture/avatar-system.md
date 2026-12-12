@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Avatar System gives each Wizard player a persistent visual identity displayed in lobbies, rooms, game seats and scoreboards. Each player builds an avatar by choosing four parts: head shape, skin tone, face and hair. The choice is stored as four slugs in `users.avatar_config`. The browser draws the avatar from app-provided SVG layer files bundled with the client. No SVG or image is ever uploaded, stored or served by the server.
+The Avatar System gives each Wizard player a persistent visual identity displayed in lobbies, rooms, game seats and scoreboards. Each player builds an avatar by choosing head shape, skin tone, face, hair and hair colour. The choice is stored as slugs in `users.avatar_config`. The browser draws the avatar from app-provided SVG layer files bundled with the client. No SVG or image is ever uploaded, stored or served by the server.
 
 This spec covers the avatar data model, API contract, frontend rendering, and edge-case handling. It is the authoritative reference for the avatar feature.
 
@@ -10,7 +10,7 @@ This spec covers the avatar data model, API contract, frontend rendering, and ed
 
 ## Avatar Configuration
 
-Each player has exactly one avatar, defined by four required keys: `head`, `skin`, `face` and `hair`. Every value is a slug from the option catalog below. There is no separate avatar catalog table or player-avatar join table.
+Each player has exactly one avatar, defined by four required keys, `head`, `skin`, `face` and `hair`, and one optional key, `hairColour`. Every value is a slug from the option catalog below. Any other key is rejected. There is no separate avatar catalog table or player-avatar join table.
 
 ### Option catalog
 
@@ -20,10 +20,12 @@ Each player has exactly one avatar, defined by four required keys: `head`, `skin
 | `skin` | 6 | `skin-01` … `skin-06` | Fill colour applied to the head layer (not a file) |
 | `face` | 6 | `face-01` … `face-06` | Facial features (an SVG layer file) |
 | `hair` | 8 | `hair-01` … `hair-08` | Hairstyle (an SVG layer file) |
+| `hairColour` (optional) | 6 | `hair-colour-01` … `hair-colour-06` | Fill colour applied to the hair layer (not a file): Black, Dark brown, Brown, Auburn, Blonde, Grey |
 
-- Slugs are two-digit, zero-padded, and match `^(head|skin|face|hair)-\d{2}$`.
+- Slugs are two-digit, zero-padded, and match `^(head|skin|face|hair)-\d{2}$`, or `^hair-colour-\d{2}$` for `hairColour`.
 - The catalog lives in one shared module that both the client and the server import, so they always agree on valid slugs. Skin colour values (hex) are defined in that module next to the skin slugs.
-- **Hair colour** is fixed in v1: every hairstyle uses the same colour, set with a single fill value. Hair layers are drawn with a fill (not baked-in colours) so a hair-colour choice can be added later without redrawing them. Adding one would add a fifth key and change this spec.
+- **Hair colour** (`hairColour`) is optional. A config without it (every config saved before hair colours were added, and any sent by an older client) is drawn in `hair-colour-01`, Black (`#1f1712`), the one colour every avatar had before; so no stored config needed rewriting. Hair colour hex values are in the shared module next to the slugs. "Surprise me" and new random configs include one.
+- **Rollback:** code from before hair colours rejects `hairColour` as an unknown key. After a rollback past this change, a player who chose a hair colour gets a validation error when saving their profile, until the change is redeployed. Drawing avatars is not affected.
 - Adding options later is safe. Removing or renaming a slug needs a migration that rewrites stored configs, because the server rejects unknown slugs.
 
 ## Data Model
@@ -63,7 +65,7 @@ Avatars are images only in v1: no frames, badges or overlays.
 
 1. `head` — filled with the `skin` colour (via a CSS custom property, for example `--avatar-skin`)
 2. `face`
-3. `hair` — filled with the fixed hair colour (`--avatar-hair`)
+3. `hair` — filled with the `hairColour` colour, or Black when the config has none (`--avatar-hair`)
 
 All layer files share one `viewBox` (`0 0 100 100`) so they line up at any size. Real art can replace the placeholder files later without code changes, as long as it keeps the `viewBox` and fills.
 

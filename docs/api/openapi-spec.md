@@ -57,9 +57,10 @@ components:
       type: object
       description: >
         A player's avatar: one slug per key from the option catalog in
-        docs/architecture/avatar-system.md (shared code: server/src/shared/avatar.ts). Exactly these
-        four keys; a missing or extra key, a non-string, an unknown slug, or a valid slug under the
-        wrong key (head: hair-01) is rejected with 400 VALIDATION_ERROR.
+        docs/architecture/avatar-system.md (shared code: server/src/shared/avatar.ts). The four
+        required keys, and optionally hairColour (a config without it is drawn in hair-colour-01,
+        Black); a missing required key, any other key, a non-string, an unknown slug, or a valid
+        slug under the wrong key (head: hair-01) is rejected with 400 VALIDATION_ERROR.
       required: [head, skin, face, hair]
       additionalProperties: false
       properties:
@@ -79,6 +80,11 @@ components:
           type: string
           enum: [hair-01, hair-02, hair-03, hair-04, hair-05, hair-06, hair-07, hair-08]
           example: hair-07
+        hairColour:
+          type: string
+          description: Black, Dark brown, Brown, Auburn, Blonde, Grey. Optional.
+          enum: [hair-colour-01, hair-colour-02, hair-colour-03, hair-colour-04, hair-colour-05, hair-colour-06]
+          example: hair-colour-05
 
     User:
       type: object

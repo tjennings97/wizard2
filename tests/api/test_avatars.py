@@ -1,6 +1,7 @@
 """API tests for avatars (docs/architecture/avatar-system.md; auth-follow-ups §8 "Done when").
 
-avatarConfig is four slugs from the catalog in server/src/shared/avatar.ts. The server never
+avatarConfig is four slugs from the catalog in server/src/shared/avatar.ts, plus an optional
+hairColour slug (configs saved before hair colours have none). The server never
 accepts, stores or returns client SVG: avatarSvg is not part of the API, and the column is gone.
 
 See conftest.py for required environment and server settings.
@@ -23,6 +24,9 @@ INVALID_CONFIGS = [
     ({**AVATAR, "skin": 4}, "number"),
     ({"head": "head-01", "skin": "skin-01", "face": "face-01"}, "missing_key"),
     ({**AVATAR, "hat": "hat-01"}, "extra_key"),
+    ({**AVATAR, "hairColour": "hair-colour-07"}, "unknown_hair_colour"),
+    ({**AVATAR, "hairColour": "#ffcc00"}, "hex_hair_colour"),
+    ({**AVATAR, "hairColour": None}, "null_hair_colour"),
     ("head-01", "string"),
     (None, "null"),
 ]
@@ -84,6 +88,22 @@ class TestPatchMe:
         assert r.json()["avatarConfig"] == OTHER_AVATAR
         assert "Set-Cookie" not in r.headers
         assert api.get("/users/me").json()["avatarConfig"] == OTHER_AVATAR
+        assert stored_config(db, reg["user"]["id"]) == OTHER_AVATAR
+
+    def test_round_trips_a_hair_colour(self, api, register, db):
+        reg = register(api)
+        blonde = {**OTHER_AVATAR, "hairColour": "hair-colour-05"}
+        r = api.patch("/users/me", json={"avatarConfig": blonde})
+        assert r.status_code == 200, r.text
+        assert r.json()["avatarConfig"] == blonde
+        assert stored_config(db, reg["user"]["id"]) == blonde
+
+    def test_a_config_without_hair_colour_is_still_valid(self, api, register, db):
+        # Configs saved before hair colours existed, and older clients, send only the four keys.
+        reg = register(api)
+        api.patch("/users/me", json={"avatarConfig": {**OTHER_AVATAR, "hairColour": "hair-colour-05"}})
+        r = api.patch("/users/me", json={"avatarConfig": OTHER_AVATAR})
+        assert r.status_code == 200, r.text
         assert stored_config(db, reg["user"]["id"]) == OTHER_AVATAR
 
     def test_is_idempotent(self, api, register):
