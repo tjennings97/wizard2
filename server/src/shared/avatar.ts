@@ -62,9 +62,13 @@ export const HAIR_COLOR_OPTIONS: readonly string[] = Object.keys(HAIR_COLORS);
 /** The color every avatar had before hair colors existed; drawn when a config has none. */
 export const DEFAULT_HAIR_COLOR = 'hair-color-01';
 
-/** The fill for a config's hair: its hairColor, or the default for a missing or unknown slug. */
+/**
+ * The fill for a config's hair: its hairColor, or the default for a missing or unknown slug. Own
+ * keys only, so a slug such as "constructor" can never match an inherited property.
+ */
 export function hairColorHex(slug: string | undefined): string {
-  return (slug && HAIR_COLORS[slug]?.hex) || HAIR_COLORS[DEFAULT_HAIR_COLOR].hex;
+  const known = typeof slug === 'string' && Object.prototype.hasOwnProperty.call(HAIR_COLORS, slug);
+  return HAIR_COLORS[known ? slug : DEFAULT_HAIR_COLOR].hex;
 }
 
 /** Drawn, layer by layer, in place of any slug the client does not know. */

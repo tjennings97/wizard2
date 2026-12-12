@@ -41,6 +41,8 @@ describe('avatar catalog', () => {
   it('draws a missing or unknown hair color in the default', () => {
     expect(hairColorHex(undefined)).toBe('#1f1712');
     expect(hairColorHex('hair-color-99')).toBe('#1f1712');
+    expect(hairColorHex('constructor')).toBe('#1f1712');
+    expect(hairColorHex('__proto__')).toBe('#1f1712');
     expect(hairColorHex('hair-color-05')).toBe(HAIR_COLORS['hair-color-05'].hex);
   });
 

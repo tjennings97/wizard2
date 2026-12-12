@@ -31,9 +31,11 @@ Each player has exactly one avatar, defined by four required keys, `head`, `skin
 ## Data Model
 
 ```
-avatar_config  jsonb, NOT NULL — { head, skin, face, hair }, each a slug from the
-               option catalog. Example:
-               {"head": "head-02", "skin": "skin-04", "face": "face-01", "hair": "hair-07"}
+avatar_config  jsonb, NOT NULL — { head, skin, face, hair, hairColor? }, each a slug
+               from the option catalog; hairColor is optional (absent in rows saved
+               before hair colors). Example:
+               {"head": "head-02", "skin": "skin-04", "face": "face-01", "hair": "hair-07",
+                "hairColor": "hair-color-05"}
 ```
 
 - Every user has an avatar. `avatar_config` is required at registration and is never null.
@@ -50,9 +52,9 @@ Avatar data is read and written via the existing user endpoints. All endpoints r
 | GET | `/users/me` | Returns the authenticated user's profile, including `avatarConfig` |
 | PATCH | `/users/me` | Pass `avatarConfig` to change the avatar |
 
-- **Register:** `avatarConfig: { head, skin, face, hair }` is required. `avatarSvg` is not part of the API; if a client sends it, it is never stored or returned.
+- **Register:** `avatarConfig: { head, skin, face, hair, hairColor? }` is required (`hairColor` optional). `avatarSvg` is not part of the API; if a client sends it, it is never stored or returned.
 - **PATCH `/users/me`:** `avatarConfig` may be sent alone or with other mutable fields (`displayName`, password changes). The whole object is replaced; partial configs are rejected. Returns the updated `User` on 200. Idempotent.
-- **Validation (both routes):** `avatarConfig` must be an object with exactly the keys `head`, `skin`, `face` and `hair`, each a string from that key's catalog. A missing key, an extra key, a wrong type or any unknown slug (for example `../x`, `<svg>`, `Round`, or a valid slug under the wrong key such as `head: "hair-01"`) returns `400 VALIDATION_ERROR`.
+- **Validation (both routes):** `avatarConfig` must be an object with the keys `head`, `skin`, `face` and `hair`, each a string from that key's catalog, and may have `hairColor`, a string from the hair color catalog. A missing required key, any other key, a wrong type or any unknown slug (for example `../x`, `<svg>`, `Round`, a valid slug under the wrong key such as `head: "hair-01"`, or a `hairColor` that is not a catalog slug, including `null` or a hex value) returns `400 VALIDATION_ERROR`.
 - `User` objects (REST and socket payloads) carry `avatarConfig` and no `avatarSvg`.
 
 ## Rendering
