@@ -129,7 +129,7 @@ Key schema notes:
 
 **Quitting:** A player who leaves intentionally (`leave_game`, or `POST /rooms/{roomId}/leave`) has quit: `user_left` (`reason: "voluntary"`), player-drop rules apply, and they cannot rejoin as a player (they may rejoin as a spectator).
 
-**No turn timers:** The game waits for each player to bid, play, or declare trump.
+**Bid timer:** Each bidding turn lasts at most 2 minutes (`BID_TIME_MS`); then the server bids for the player: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). It runs while the player is away, separately from the reconnection window; `trump_revealed` / `bid_placed` carry the turn's `bid_turn` deadline, shown as a countdown on the bidder's seat. Declaring trump and playing cards have no timer: the game waits.
 
 **Last card played automatically:** A player whose turn it is with one card left has it played for them after 1.5 s (`AUTO_PLAY_MS`), even while away; `card_played` carries `auto_played: true`. Every `card_played` also carries `current_winner_id`, which the table highlights.
 

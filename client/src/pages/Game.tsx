@@ -310,6 +310,7 @@ function Board({ game }: { game: GameView }) {
               isDealer={seat.userId === game.dealerId}
               isTurn={seat.userId === turnId}
               wonTrick={seat.userId === wonBy}
+              bidDeadline={game.bidTurn?.userId === seat.userId ? game.bidTurn.deadline : null}
             />
           ))}
         </ol>
@@ -426,6 +427,27 @@ function GameNotice({ text }: { text: string }) {
   );
 }
 
+/** The bid countdown on the bidder's seat ("1:42"); the last 15 seconds in the warning colour. */
+function BidClock({ deadline }: { deadline: string }) {
+  const left = useSecondsLeft(deadline, 0);
+  return (
+    <span className={left <= 15 ? 'badge bid-clock low' : 'badge bid-clock'} title="Time left to bid">
+      <span aria-hidden="true">{clock(left)}</span>
+      <span className="visually-hidden">{spokenDuration(left)} left to bid</span>
+    </span>
+  );
+}
+
+/** Under the bid buttons: how long is left, and what the server will bid if time runs out. */
+function BidCountdown({ deadline, autoBid }: { deadline: string; autoBid: number }) {
+  const left = useSecondsLeft(deadline, 0);
+  return (
+    <p className={left <= 15 ? 'bid-countdown low' : 'bid-countdown muted'} role="timer" aria-live="off">
+      Bid within <strong>{clock(left)}</strong>, or {autoBid} will be bid for you.
+    </p>
+  );
+}
+
 /** "Reconnecting · 1:23" on a player whose seat is held for them. */
 function Disconnected({ deadline, compact = false }: { deadline: string | null; compact?: boolean }) {
   const left = useSecondsLeft(deadline, RECONNECT_WINDOW_MS);
@@ -450,6 +472,7 @@ function Seat({
   isDealer,
   isTurn,
   wonTrick,
+  bidDeadline,
 }: {
   seat: SeatView;
   pos: TablePos;
@@ -457,6 +480,8 @@ function Seat({
   isDealer: boolean;
   isTurn: boolean;
   wonTrick: boolean;
+  /** When the server bids for this player, while it is their turn to bid. */
+  bidDeadline: string | null;
 }) {
   const cls = ['seat', isMe && 'you', isTurn && 'turn', !seat.connected && 'away'].filter(Boolean).join(' ');
   const cards = `${seat.handCount} card${seat.handCount === 1 ? '' : 's'}`;
@@ -487,6 +512,7 @@ function Seat({
       ) : (
         <BidChip key={seat.bid} bid={seat.bid} won={seat.tricksWon} />
       )}
+      {bidDeadline && <BidClock key={bidDeadline} deadline={bidDeadline} />}
       {!seat.connected && <Disconnected deadline={seat.reconnectDeadline} compact />}
     </li>
   );
@@ -871,6 +897,8 @@ function PlayHint({ game }: { game: GameView }) {
  */
 function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[] }) {
   const { placeBid } = useGame();
+  const { user } = useAuth();
+  const me = user?.id ?? '';
   // The bid just sent: it stays lit and the picker waits until the server answers. An error, or a
   // new request (e.g. re-sent after a reconnect), opens it again.
   const [sent, setSent] = useState<number | null>(null);
@@ -911,6 +939,9 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
           </button>
         ))}
       </div>
+      {game.bidTurn && game.bidTurn.userId === me && (
+        <BidCountdown key={game.bidTurn.deadline} deadline={game.bidTurn.deadline} autoBid={allowed.has(0) ? 0 : 1} />
+      )}
       {blocked.length > 0 && (
         <p className="muted" id="bid-blocked">
           Uneven bidding: you can't bid {blocked.join(' or ')}, because the total would equal the {tricks} trick

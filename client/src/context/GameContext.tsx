@@ -57,6 +57,11 @@ export interface LastTrick {
   trickNumber: number;
 }
 
+export interface BidTurn {
+  userId: string;
+  deadline: string;
+}
+
 export interface SpectatorView {
   userId: string;
   displayName: string;
@@ -110,6 +115,8 @@ export interface GameView {
   hand: Card[] | null;
   /** Set while the server has asked this player to bid. */
   bidRequest: { allowedBids: number[] } | null;
+  /** Whose bid it is and when the server bids for them (2 minutes); null outside bidding. */
+  bidTurn: BidTurn | null;
   /** Set while the server has asked this player (the dealer) to declare trump. */
   trumpRequest: boolean;
   /** Set while the server has asked this player to play; only these cards may be played. */
@@ -179,10 +186,10 @@ type Action =
   | { type: 'spectator_joined'; seq: number; spectator: SpectatorView }
   | { type: 'round_started'; seq: number; roundNumber: number; dealerId: string; trumpSuit: Suit | null; trumpCard: Card | null }
   | { type: 'hand_dealt'; seq: number; hand: Card[]; roundNumber: number }
-  | { type: 'trump_revealed'; seq: number; trumpSuit: Suit | null; trumpCard: Card | null; trumpSource: TrumpSource }
+  | { type: 'trump_revealed'; seq: number; trumpSuit: Suit | null; trumpCard: Card | null; trumpSource: TrumpSource; bidTurn?: BidTurn | null }
   | { type: 'trump_selection_request'; seq: number }
   | { type: 'bid_request'; seq: number; allowedBids: number[] }
-  | { type: 'bid_placed'; seq: number; userId: string; playerId: string; bid: number }
+  | { type: 'bid_placed'; seq: number; userId: string; playerId: string; bid: number; bidTurn?: BidTurn | null }
   | { type: 'all_bids_placed'; seq: number; bids: BidEntry[] }
   | { type: 'play_request'; seq: number; trickNumber: number; legalCards: Card[] }
   | { type: 'card_played'; seq: number; userId: string; playerId: string; card: Card; trickNumber: number; currentWinnerId?: string | null }
@@ -292,6 +299,7 @@ function snapshotState(view: GameStateView, seq: number, prev: State): GameView 
     isSpectator: view.viewerUserId === null,
     // Older servers omit it: keep what we had.
     spectators: (view.spectators ?? same?.spectators ?? []).map((s) => ({ userId: s.userId, displayName: s.displayName, avatarConfig: s.avatarConfig })),
+    bidTurn: view.bidTurn ?? null,
     roundNumber: view.currentRound,
     dealerId: view.dealerUserId,
     trumpCard: view.trumpCard,
@@ -388,6 +396,7 @@ function reducer(state: State, action: Action): State {
       names: Object.fromEntries(action.players.map((p) => [p.user_id, p.display_name])),
       isSpectator: !action.players.some((p) => p.user_id === action.userId),
       spectators: action.spectators,
+      bidTurn: null,
       roundNumber: 0,
       dealerId: null,
       trumpCard: null,
@@ -443,6 +452,7 @@ function reducer(state: State, action: Action): State {
         seats: next.seats.map((s) => ({ ...s, bid: null, tricksWon: 0, handCount: action.roundNumber })),
         hand: next.isSpectator ? null : [],
         bidRequest: null,
+        bidTurn: null,
         trumpRequest: false,
         playRequest: null,
         trick: null,
@@ -460,6 +470,7 @@ function reducer(state: State, action: Action): State {
         trumpSource: action.trumpSource,
         stage: 'bidding',
         trumpRequest: false,
+        bidTurn: action.bidTurn ?? null,
         error: null,
       };
     case 'trump_selection_request':
@@ -471,6 +482,8 @@ function reducer(state: State, action: Action): State {
       return {
         ...next,
         seats: next.seats.map((s) => (s.userId === action.playerId ? { ...s, bid: action.bid } : s)),
+        // Older servers omit it: keep what we had.
+        bidTurn: action.bidTurn === undefined ? next.bidTurn : action.bidTurn,
         bidRequest: mine ? null : next.bidRequest,
         error: mine ? null : next.error,
       };
@@ -481,6 +494,7 @@ function reducer(state: State, action: Action): State {
         ...next,
         stage: 'playing',
         bidRequest: null,
+        bidTurn: null,
         seats: next.seats.map((s) => ({ ...s, bid: bids.get(s.userId) ?? s.bid })),
         // The first bidder (left of the dealer) leads the first trick.
         trick: { trickNumber: 1, leaderId: action.bids[0]?.player_id ?? '', cards: [], winnerSoFar: null },
@@ -596,6 +610,7 @@ function reducer(state: State, action: Action): State {
         seats: next.seats.filter((s) => s.userId !== action.playerId).map((s, i) => ({ ...s, seatIndex: i })),
         // A re-deal (round_started) or the continue-or-end question follows.
         bidRequest: null,
+        bidTurn: null,
         trumpRequest: false,
         playRequest: null,
         trick: null,
@@ -609,6 +624,7 @@ function reducer(state: State, action: Action): State {
         bidRequest: null,
         trumpRequest: false,
         playRequest: null,
+        bidTurn: null,
         trick: null,
         decision: {
           remainingIds: action.remainingIds,
@@ -692,10 +708,10 @@ type Payloads = {
   };
   round_started: { round_number: number; dealer_id: string; trump_suit: Suit | null; trump_card: Card | null };
   hand_dealt: { hand: Card[]; round_number: number };
-  trump_revealed: { trump_suit: Suit | null; trump_card: Card | null; trump_source: TrumpSource };
+  trump_revealed: { trump_suit: Suit | null; trump_card: Card | null; trump_source: TrumpSource; bid_turn?: { player_id: string; deadline: string } | null };
   trump_selection_request: { player_id: string; round_number: number };
   bid_request: { allowed_bids: number[] };
-  bid_placed: { player_id: string; bid: number };
+  bid_placed: { player_id: string; bid: number; auto_bid?: boolean; bid_turn?: { player_id: string; deadline: string } | null };
   all_bids_placed: { bids: BidEntry[] };
   play_request: { player_id: string; trick_number: number; trick_so_far: PlayEntry[]; legal_cards: Card[] };
   card_played: { player_id: string; card: Card; trick_number: number; current_winner_id?: string | null; auto_played?: boolean };
@@ -786,12 +802,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
     on('hand_dealt', (p, seq) => dispatch({ type: 'hand_dealt', seq, hand: p.hand, roundNumber: p.round_number }));
     on(
       'trump_revealed',
-      (p, seq) => dispatch({ type: 'trump_revealed', seq, trumpSuit: p.trump_suit, trumpCard: p.trump_card, trumpSource: p.trump_source }),
+      (p, seq) =>
+        dispatch({
+          type: 'trump_revealed',
+          seq,
+          trumpSuit: p.trump_suit,
+          trumpCard: p.trump_card,
+          trumpSource: p.trump_source,
+          bidTurn: p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
+        }),
       B,
     );
     on('trump_selection_request', (_p, seq) => dispatch({ type: 'trump_selection_request', seq }));
     on('bid_request', (p, seq) => dispatch({ type: 'bid_request', seq, allowedBids: p.allowed_bids }));
-    on('bid_placed', (p, seq) => dispatch({ type: 'bid_placed', seq, userId, playerId: p.player_id, bid: p.bid }), B);
+    on(
+      'bid_placed',
+      (p, seq) =>
+        dispatch({
+          type: 'bid_placed',
+          seq,
+          userId,
+          playerId: p.player_id,
+          bid: p.bid,
+          bidTurn: p.bid_turn === undefined ? undefined : p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
+        }),
+      B,
+    );
     on('all_bids_placed', (p, seq) => dispatch({ type: 'all_bids_placed', seq, bids: p.bids }), B);
     on('play_request', (p, seq) => dispatch({ type: 'play_request', seq, trickNumber: p.trick_number, legalCards: p.legal_cards }));
     on(

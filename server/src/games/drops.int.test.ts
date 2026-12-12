@@ -184,7 +184,12 @@ describe('disconnect and reconnect', () => {
       ['bid_request', 7],
     ]);
     const replayed = back.log.filter((e) => e.index >= from);
-    expect(replayed[2].payload).toEqual({ player_id: t.players[1].id, bid: 1 });
+    expect(replayed[2].payload).toEqual({
+      player_id: t.players[1].id,
+      bid: 1,
+      auto_bid: false,
+      bid_turn: { player_id: t.players[2].id, deadline: expect.any(String) },
+    });
     // Nothing replayed carries a hand.
     expect(JSON.stringify(replayed.slice(1, 4).map((e) => e.payload))).not.toContain('"hand"');
 

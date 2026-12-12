@@ -145,12 +145,19 @@ describe('starting a game', () => {
       trump_suit: 'clubs',
       trump_card: { suit: 'clubs', rank: 12, type: 'suited' },
     });
-    expect((await p2.waitFor('trump_revealed')).payload).toEqual({
+    const revealed = await p2.waitFor('trump_revealed');
+    expect(revealed.payload).toEqual({
       round_number: 1,
       trump_suit: 'clubs',
       trump_card: { suit: 'clubs', rank: 12, type: 'suited' },
       trump_source: 'flip',
+      bid_turn: { player_id: ids[1], deadline: expect.any(String) },
     });
+    // Seat 2's turn to bid ends two minutes from now; their bid_request carries the same deadline.
+    const left = Date.parse(revealed.payload.bid_turn.deadline) - Date.now();
+    expect(left).toBeGreaterThan(110_000);
+    expect(left).toBeLessThanOrEqual(120_000);
+    expect((await p2.waitFor('bid_request')).payload.deadline).toBe(revealed.payload.bid_turn.deadline);
     expect((await p2.waitFor('hand_dealt')).payload).toEqual({ hand: [{ suit: 'hearts', rank: 5, type: 'suited' }], round_number: 1 });
     expect((await p3.waitFor('hand_dealt')).payload.hand).toEqual([{ suit: 'spades', rank: 9, type: 'suited' }]);
     expect((await host.waitFor('hand_dealt')).payload.hand).toEqual([{ suit: null, rank: null, type: 'wizard' }]);
@@ -160,6 +167,7 @@ describe('starting a game', () => {
       bids_so_far: [],
       hand_size: 1,
       allowed_bids: [0, 1],
+      deadline: revealed.payload.bid_turn.deadline,
     });
     expect(p3.events('bid_request')).toHaveLength(0);
 
@@ -236,7 +244,13 @@ describe('trump', () => {
     const t = await startTable();
     const jester = { suit: null, rank: null, type: 'jester' };
     expect((await t.pc[0].waitFor('round_started')).payload).toMatchObject({ trump_suit: null, trump_card: jester });
-    expect((await t.pc[0].waitFor('trump_revealed')).payload).toEqual({ round_number: 1, trump_suit: null, trump_card: jester, trump_source: null });
+    expect((await t.pc[0].waitFor('trump_revealed')).payload).toEqual({
+      round_number: 1,
+      trump_suit: null,
+      trump_card: jester,
+      trump_source: null,
+      bid_turn: { player_id: t.players[1].id, deadline: expect.any(String) },
+    });
     await t.pc[1].waitFor('bid_request');
   });
 
@@ -245,7 +259,13 @@ describe('trump', () => {
     decks[1] = Deck.fromCards([S('hearts', 5), S('spades', 9), S('diamonds', 2)]);
     const t = await startTable();
     expect((await t.pc[0].waitFor('round_started')).payload).toMatchObject({ trump_suit: null, trump_card: null });
-    expect((await t.pc[0].waitFor('trump_revealed')).payload).toEqual({ round_number: 1, trump_suit: null, trump_card: null, trump_source: null });
+    expect((await t.pc[0].waitFor('trump_revealed')).payload).toEqual({
+      round_number: 1,
+      trump_suit: null,
+      trump_card: null,
+      trump_source: null,
+      bid_turn: { player_id: t.players[1].id, deadline: expect.any(String) },
+    });
     await t.pc[1].waitFor('bid_request');
   });
 
@@ -274,7 +294,14 @@ describe('trump', () => {
     expect((await p2.waitFor('invalid_bid_error')).payload).toMatchObject({ code: 'INVALID_PHASE' });
 
     emit(dealer, 'select_trump', { player_id: ids[0], suit: 'spades' });
-    const revealed = { round_number: 1, trump_suit: 'spades', trump_card: { suit: null, rank: null, type: 'wizard' }, trump_source: 'declaration' };
+    const revealed = {
+      round_number: 1,
+      trump_suit: 'spades',
+      trump_card: { suit: null, rank: null, type: 'wizard' },
+      trump_source: 'declaration',
+      // Bidding (and its timer) starts only once the dealer has declared: declaring has no timer.
+      bid_turn: { player_id: ids[1], deadline: expect.any(String) },
+    };
     for (const c of [dealer, p2, p3, t.sc[0]]) expect((await c.waitFor('trump_revealed')).payload).toEqual(revealed);
     await p2.waitFor('bid_request');
 
@@ -319,7 +346,12 @@ describe('bidding', () => {
     expect(t.sc[0].events('bid_placed')).toHaveLength(0);
 
     emit(p2, 'place_bid', { player_id: ids[1], bid: 1 });
-    expect((await t.sc[0].waitFor('bid_placed')).payload).toEqual({ player_id: ids[1], bid: 1 });
+    expect((await t.sc[0].waitFor('bid_placed')).payload).toEqual({
+      player_id: ids[1],
+      bid: 1,
+      auto_bid: false,
+      bid_turn: { player_id: ids[2], deadline: expect.any(String) },
+    });
     expect((await p3.waitFor('bid_request')).payload).toMatchObject({ bids_so_far: [{ player_id: ids[1], bid: 1 }] });
     emit(p3, 'place_bid', { bid: 0 });
     expect((await dealer.waitFor('bid_request')).payload).toMatchObject({
@@ -339,7 +371,9 @@ describe('bidding', () => {
     ];
     for (const c of [dealer, p2, p3, t.sc[0]]) {
       expect((await c.waitFor('all_bids_placed')).payload).toEqual({ bids });
-      expect(c.events('bid_placed').map((e) => e.payload)).toEqual(bids);
+      expect(c.events('bid_placed').map((e) => ({ player_id: e.payload.player_id, bid: e.payload.bid }))).toEqual(bids);
+      // Each bid hands the turn on with a fresh deadline; the last ends bidding.
+      expect(c.events('bid_placed').map((e) => e.payload.bid_turn?.player_id ?? null)).toEqual([ids[2], ids[0], null]);
     }
     expect(names(t.sc[0]).slice(-4)).toEqual(['bid_placed', 'bid_placed', 'bid_placed', 'all_bids_placed']);
     // Bidding is over; a late bid is refused. Seat 2, left of the dealer, leads the first trick.
@@ -411,7 +445,7 @@ describe('bidding', () => {
     expect(p2.socket.connected).toBe(true);
 
     emit(p2, 'place_bid', { bid: 1, idempotency_key: 'k-retry' });
-    expect((await host.waitFor('bid_placed')).payload).toEqual({ player_id: t.players[1].id, bid: 1 });
+    expect((await host.waitFor('bid_placed')).payload).toMatchObject({ player_id: t.players[1].id, bid: 1, auto_bid: false });
   });
 
   it('refuses actions from spectators with a non-fatal SPECTATOR_ACTION_FORBIDDEN', async () => {
@@ -493,6 +527,28 @@ describe('session refresh on game actions', () => {
 });
 
 describe('joining a game in progress', () => {
+  it("puts the bidding turn and its deadline in state_snapshot, and clears it once bidding is over", async () => {
+    const t = await startTable();
+    const [host, p2, p3] = t.pc;
+    const revealed = await host.waitFor('trump_revealed');
+    const bidTurn = async () => {
+      const from = p3.length;
+      emit(p3, 'sync_request', { player_id: t.players[2].id });
+      return (await p3.waitFor('state_snapshot', () => true, { from })).payload.game_state.bidTurn;
+    };
+    expect(await bidTurn()).toEqual({ userId: t.players[1].id, deadline: revealed.payload.bid_turn.deadline });
+
+    emit(p2, 'place_bid', { bid: 0 });
+    const placed = await host.waitFor('bid_placed');
+    expect(await bidTurn()).toEqual({ userId: t.players[2].id, deadline: placed.payload.bid_turn.deadline });
+
+    emit(p3, 'place_bid', { bid: 0 });
+    await host.waitFor('bid_placed', (p) => p.player_id === t.players[2].id);
+    emit(host, 'place_bid', { bid: 0 });
+    await host.waitFor('all_bids_placed');
+    expect(await bidTurn()).toBeNull();
+  });
+
   it('lists spectators in game_started and state_snapshot, and keeps the list as they come and go', async () => {
     const t = await startTable({ spectators: 1 });
     const [host, p2] = t.pc;
