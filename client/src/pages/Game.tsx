@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
@@ -983,9 +983,57 @@ function TrumpSheet({ game }: { game: GameView }) {
 }
 
 /**
+ * The hand as stacked fans (docs/design/ui-foundation.md, "Hand"): rows of up to 7 cards, filled in
+ * order (20 cards: 7, 7, 6), each row centred on a gentle arc. Cards always overlap by a fifth of
+ * their width, closing up only to fit a full row; each row covers the one above below the centre
+ * rank, so every card's letter or number shows and every card keeps a strip at least 44px wide
+ * from a 375px screen up.
+ */
+const HAND_ROW = 7;
+/** How much of a card shows above the row that covers it: just below the centre rank's ink. */
+const HAND_PEEK = { 60: 56, 80: 72 } as Record<number, number>;
+/** Room above the top row for a card's lift (selected, hover). */
+const HAND_LIFT = 10;
+
+function fanLayout(n: number, width: number, cardW: number, cardH: number) {
+  const peek = HAND_PEEK[cardW] ?? Math.round(cardH * 0.67);
+  const rows = Math.ceil(n / HAND_ROW);
+  const pos: { x: number; y: number; rot: number }[] = [];
+  for (let r = 0, i = 0; r < rows; r++) {
+    const m = Math.min(HAND_ROW, n - i);
+    const step = m > 1 ? Math.min(cardW * 0.8, (width - cardW) / (m - 1)) : 0;
+    const x0 = (width - (cardW + (m - 1) * step)) / 2;
+    for (let j = 0; j < m; j++, i++) {
+      const t = m > 1 ? (j / (m - 1)) * 2 - 1 : 0;
+      pos.push({ x: Math.round(x0 + j * step), y: Math.round(HAND_LIFT + r * peek + t * t * 5), rot: Math.round(t * 40) / 10 });
+    }
+  }
+  return { pos, height: rows ? HAND_LIFT + (rows - 1) * peek + cardH + 6 : 0 };
+}
+
+/** The hand's width and the card size the CSS gives hand cards (60×84, or 80×112 from 900px). */
+function useHandBox(ref: RefObject<HTMLElement>): { width: number; cardW: number; cardH: number } {
+  const [box, setBox] = useState({ width: 0, cardW: 60, cardH: 84 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const big = window.matchMedia('(min-width: 900px)').matches;
+      const next = { width: el.clientWidth, cardW: big ? 80 : 60, cardH: big ? 112 : 84 };
+      setBox((b) => (b.width === next.width && b.cardW === next.cardW ? b : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return box;
+}
+
+/**
  * The player's hand. On their turn the legal cards are buttons: a tap plays the card (it lifts
  * until the server confirms, then travels to the table). The rest are dimmed and disabled. Cards
- * of the trump suit carry a gold border.
+ * of the trump suit carry a gold border. Laid out as stacked fans (fanLayout).
  */
 function Hand({
   game,
@@ -1005,12 +1053,15 @@ function Hand({
   const keys = handKeys(hand);
   const listRef = useRef<HTMLUListElement>(null);
   const live = useContext(MotionContext);
+  const box = useHandBox(listRef);
+  const layout = fanLayout(hand.length, box.width, box.cardW, box.cardH);
   // After each render: note where every card is (a played card travels from there) and, when
   // cards have shifted because one left, slide them from their old places (FLIP).
   useLayoutEffect(() => {
     const ul = listRef.current;
     const rects = handRects.current;
-    if (!ul) return;
+    // Not laid out yet (the first pass, before the hand's width is known): nothing to record.
+    if (!ul || box.width === 0) return;
     const moving = live && canMoveCards();
     const present = new Set<string>();
     ul.querySelectorAll<HTMLLIElement>(':scope > li[data-card]').forEach((li) => {
@@ -1030,8 +1081,9 @@ function Hand({
     for (const key of [...rects.keys()]) if (!present.has(key)) rects.delete(key);
   });
   return (
-    <ul className="hand" ref={listRef}>
+    <ul className="hand" ref={listRef} style={{ height: layout.height }}>
       {hand.map((c, i) => {
+        const at = layout.pos[i];
         const legal = myTurn && isLegal(game, c);
         const picked = !!sent && sameCard(sent, c);
         const trump = !!game.trumpSuit && c.suit === game.trumpSuit;
@@ -1048,7 +1100,7 @@ function Hand({
           .join(' ');
         const name = cardLabel(c) + (trump ? ', trump' : '');
         return (
-          <li key={keys[i]} data-card={keys[i]}>
+          <li key={keys[i]} data-card={keys[i]} style={{ left: at.x, top: at.y, rotate: `${at.rot}deg`, zIndex: i + 1 }}>
             <button
               type="button"
               className={cls}

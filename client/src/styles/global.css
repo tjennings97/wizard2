@@ -1606,14 +1606,21 @@ button.avatar-tile:disabled {
   margin: 0;
 }
 
+/* The hand as stacked fans: each card placed by fanLayout (pages/Game.tsx), later cards on top. The
+   arc's tilt uses the separate rotate property, so the FLIP slide (a transform) composes with it. */
 .hand {
+  position: relative;
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
+}
+.hand > li {
+  position: absolute;
+  transform-origin: 50% 100%;
+}
+/* A focused card comes to the front, so its focus ring is never hidden under its neighbours. */
+.hand > li:focus-within {
+  z-index: 50 !important;
 }
 
 /* Playing cards (components/Card.tsx; ui-foundation.md "Card"). 80×112 at rest, 60×84 for the
