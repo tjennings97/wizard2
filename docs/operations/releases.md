@@ -33,9 +33,9 @@ Steps a merged PR needs at the next release. Add a line per step, naming the PR;
 
 None.
 
-## release-2026-12-11: Player feedback
+## release-2026-12-12: Player feedback
 
-**Deployed:** _not yet_ · commit _the merge of this entry's PR_ · tag `release-2026-12-11` _(fill in the date, commit and tag at deploy; rename the entry if it goes out on another day)_
+**Deployed:** _planned 2026-12-12_ · commit _the merge of this entry's PR_ · tag `release-2026-12-12` _(fill in the commit at deploy, 2026-12-12; rename the entry if it goes out on another day)_
 
 The first release after launch: the changes players asked for since launch, merged in #30–#39.
 
