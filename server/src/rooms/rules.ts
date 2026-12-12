@@ -46,7 +46,7 @@ export function maxRounds(playerCount: number, deckSize: number = STANDARD_DECK_
 }
 
 export function defaultConfig(playerCount: number): RoomConfig {
-  return { roundCount: maxRounds(playerCount), bidRule: 'open', deckType: 'standard' };
+  return { roundCount: maxRounds(playerCount), bidRule: 'uneven', deckType: 'standard' };
 }
 
 /**

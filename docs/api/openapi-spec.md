@@ -132,7 +132,7 @@ components:
         bidRule:
           type: string
           enum: [open, uneven]
-          default: open
+          default: uneven
         deckType:
           type: string
           enum: [standard]

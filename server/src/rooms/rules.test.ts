@@ -59,6 +59,6 @@ describe('stored config', () => {
     expect(configFromStored(configToStored(config), 3)).toEqual(config);
   });
   it('falls back to defaults for missing keys', () => {
-    expect(configFromStored({}, 4)).toEqual({ roundCount: 15, bidRule: 'open', deckType: 'standard' });
+    expect(configFromStored({}, 4)).toEqual({ roundCount: 15, bidRule: 'uneven', deckType: 'standard' });
   });
 });

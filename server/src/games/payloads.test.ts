@@ -1,5 +1,5 @@
 import { Card, Deck, Game, Player } from '../engine';
-import { bidRequestPayload, bidsSoFar, gameStartedPayload, handDealtPayload, invalidBidPayload, roundStartedPayload } from './payloads';
+import { bidRequestPayload, bidsSoFar, gameStartedPayload, handDealtPayload, invalidBidPayload, playerReason, roundStartedPayload } from './payloads';
 import { DEFAULT_AVATAR } from '../shared/avatar';
 
 const player = (id: string) => new Player({ id, username: id, displayName: id.toUpperCase(), avatarConfig: DEFAULT_AVATAR, sessionId: null });
@@ -81,5 +81,21 @@ describe('game payloads', () => {
     g.startRound();
     expect(invalidBidPayload(g, 'c', 'NOT_YOUR_TURN', 'x')).toMatchObject({ max_bid: 1, allowed_bids: [] });
     expect(invalidBidPayload(g, 'b', 'INVALID_BID', 'x')).toMatchObject({ allowed_bids: [0, 1] });
+  });
+});
+
+describe('playerReason', () => {
+  it('names players by display name, never by user id', () => {
+    const g = game();
+    g.startRound(); // bidding: b first
+    expect(playerReason(g, 'c', 'NOT_YOUR_TURN', "It is b's turn to bid")).toBe("Not yet: it's B's turn to bid.");
+    for (const id of ['b', 'c', 'a']) g.placeBid(id, 0);
+    expect(playerReason(g, 'c', 'NOT_YOUR_TURN', "It is b's turn to play")).toBe("Not yet: it's B's turn to play.");
+    expect(playerReason(g, 'b', 'CARD_NOT_IN_HAND', 'Player b does not hold that card')).toBe("That card isn't in your hand.");
+    expect(playerReason(g, 'b', 'ALREADY_BID', 'Player b has already bid')).toBe('You have already bid this round.');
+    expect(playerReason(g, 'b', 'INVALID_BID', 'Bid must be an integer from 0 to 1')).toBe('Bid must be an integer from 0 to 1');
+    for (const code of ['NOT_YOUR_TURN', 'ALREADY_BID', 'CARD_NOT_IN_HAND', 'INVALID_PHASE', 'UNKNOWN_PLAYER', 'SOMETHING_NEW']) {
+      for (const id of ['a', 'b', 'c']) expect(playerReason(g, 'c', code, `Player ${id} x`)).not.toMatch(/\b[abc]\b'?s? (turn|has|does)/);
+    }
   });
 });

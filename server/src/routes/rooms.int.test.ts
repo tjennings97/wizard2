@@ -86,7 +86,7 @@ describe('POST /rooms', () => {
     expect(res.body).toMatchObject({
       state: 'open',
       hostUserId: host.id,
-      config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
+      config: { roundCount: 20, bidRule: 'uneven', deckType: 'standard' },
       closedAt: null,
       members: [
         { userId: host.id, displayName: 'Host', role: 'player', joinOrder: 1, isHost: true, connected: false },
@@ -104,7 +104,7 @@ describe('POST /rooms', () => {
         spectatorCount: 0,
         maxPlayers: 10,
         maxSpectators: 5,
-        config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
+        config: { roundCount: 20, bidRule: 'uneven', deckType: 'standard' },
       }),
     ]);
   });

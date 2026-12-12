@@ -34,6 +34,7 @@ import {
   invalidBidPayload,
   invalidPlayPayload,
   invalidTrumpPayload,
+  playerReason,
   playEntries,
   playerDisconnectedPayload,
   playRequestPayload,
@@ -661,7 +662,7 @@ export class GameService {
       } catch (err) {
         if (!(err instanceof EngineError)) throw err;
         await this.publish(live, ctx, [
-          { to: 'user', userId, event: 'invalid_trump_error', payload: invalidTrumpPayload(userId, err.code, err.message) },
+          { to: 'user', userId, event: 'invalid_trump_error', payload: invalidTrumpPayload(userId, err.code, playerReason(game, userId, err.code, err.message)) },
         ]);
         return;
       }
@@ -719,7 +720,7 @@ export class GameService {
       const tooLate = err.code === 'ALREADY_BID' || err.code === 'NOT_YOUR_TURN' || err.code === 'INVALID_PHASE';
       if (tooLate && late?.userId === userId && Date.now() - late.at < LATE_BID_GRACE_MS) return;
       await this.publish(live, ctx, [
-        { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, err.message) },
+        { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, playerReason(game, userId, err.code, err.message)) },
       ]);
       return;
     }
@@ -860,7 +861,7 @@ export class GameService {
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;
       await this.publish(live, ctx, [
-        { to: 'user', userId, event: 'invalid_play_error', payload: invalidPlayPayload(game, userId, err.code, err.message) },
+        { to: 'user', userId, event: 'invalid_play_error', payload: invalidPlayPayload(game, userId, err.code, playerReason(game, userId, err.code, err.message)) },
       ]);
       return;
     }

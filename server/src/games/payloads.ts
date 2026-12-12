@@ -113,6 +113,42 @@ export function invalidBidPayload(game: Game, userId: string, code: string, reas
   };
 }
 
+/**
+ * What to tell a player whose action the engine refused. Engine messages are for logs: they name
+ * players by user id ("It is 9f7e…'s turn to play"). This says the same by display name, from the
+ * error code and the game as it is now.
+ */
+export function playerReason(game: Game, userId: string, code: string, engineMessage: string): string {
+  const name = (id: string | null) => (id && game.activePlayers.find((p) => p.id === id)?.displayName) || 'another player';
+  const turn = game.currentTurnId;
+  switch (code) {
+    case 'NOT_YOUR_TURN': {
+      if (turn === userId) return 'You have already played in this trick.';
+      const doing = game.phase === 'bidding' ? 'bid' : game.phase === 'trump_declaration' ? 'choose trump' : 'play';
+      return turn ? `Not yet: it's ${name(turn)}'s turn to ${doing}.` : "It isn't your turn.";
+    }
+    case 'ALREADY_BID':
+      return 'You have already bid this round.';
+    case 'CARD_NOT_IN_HAND':
+      return "That card isn't in your hand.";
+    case 'ILLEGAL_CARD': {
+      const suit = game.currentRound?.currentTrick?.suitToFollow;
+      return suit ? `You must follow suit: play a ${suit.replace(/s$/, '')} if you have one.` : "You can't play that card now.";
+    }
+    case 'INVALID_BID':
+      return engineMessage; // "Bid must be an integer from 0 to 3": names no one.
+    case 'INVALID_SUIT':
+      return 'Choose hearts, diamonds, clubs or spades.';
+    case 'INVALID_PHASE':
+    case 'ROUND_CLOSED':
+      return "You can't do that right now.";
+    case 'UNKNOWN_PLAYER':
+      return "You aren't playing in this game.";
+    default:
+      return "That move isn't allowed right now.";
+  }
+}
+
 export function invalidTrumpPayload(userId: string, code: string, reason: string) {
   return { player_id: userId, code, reason };
 }
