@@ -22,9 +22,10 @@ import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { Stands } from '../components/Stands';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
+import { ROUND_SUMMARY_MS } from '../../../server/src/shared/roundEnd';
+import { serverNow } from '../socket/serverClock';
 
 /** How long the round summary stays up before the next round shows (docs/design/ui-foundation.md). */
-const ROUND_SUMMARY_MS = 3000;
 
 /** "1:05" for 65 seconds. */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -287,11 +288,7 @@ function Board({ game }: { game: GameView }) {
           <LeaveGame game={game} />
         </header>
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
-        {stalled && (
-          <p className="banner warn" role="status">
-            Game paused: waiting for {stalled.userId === me ? 'you' : stalled.displayName} to reconnect.
-          </p>
-        )}
+        {stalled && <StalledBanner seat={stalled} me={me} bidDeadline={game.bidTurn?.userId === stalled.userId ? game.bidTurn.deadline : null} />}
         {game.notice && <GameNotice text={game.notice} />}
       </div>
 
@@ -310,6 +307,7 @@ function Board({ game }: { game: GameView }) {
               isDealer={seat.userId === game.dealerId}
               isTurn={seat.userId === turnId}
               wonTrick={seat.userId === wonBy}
+              bidDeadline={game.bidTurn?.userId === seat.userId ? game.bidTurn.deadline : null}
             />
           ))}
         </ol>
@@ -426,6 +424,60 @@ function GameNotice({ text }: { text: string }) {
   );
 }
 
+/**
+ * Whose turn it is, and they are away. While they are bidding the game is not paused: their bid
+ * is placed for them when their bid clock runs out, so the banner says when. Otherwise (declaring
+ * trump, playing a card) the game waits for them.
+ */
+function StalledBanner({ seat, me, bidDeadline }: { seat: SeatView; me: string; bidDeadline: string | null }) {
+  const name = seat.userId === me ? 'you' : seat.displayName;
+  if (!bidDeadline) {
+    return (
+      <p className="banner warn" role="status">
+        Game paused: waiting for {name} to reconnect.
+      </p>
+    );
+  }
+  return (
+    <p className="banner warn" role="status">
+      <AwayBidLine name={seat.userId === me ? null : seat.displayName} deadline={bidDeadline} />
+    </p>
+  );
+}
+
+/** `name` null: it is you (a reconnecting moment before your seat shows connected again). */
+function AwayBidLine({ name, deadline }: { name: string | null; deadline: string }) {
+  const left = useSecondsLeft(deadline, 0);
+  const time = <strong>{clock(left)}</strong>;
+  if (name === null) return <>Bid within {time}, or a bid is placed for you.</>;
+  return (
+    <>
+      {name} is away. If they don't return, a bid is placed for them in {time}.
+    </>
+  );
+}
+
+/** The bid countdown on the bidder's seat ("1:42"); the last 15 seconds in the warning colour. */
+function BidClock({ deadline }: { deadline: string }) {
+  const left = useSecondsLeft(deadline, 0);
+  return (
+    <span className={left <= 15 ? 'badge bid-clock low' : 'badge bid-clock'} title="Time left to bid">
+      <span aria-hidden="true">{clock(left)}</span>
+      <span className="visually-hidden">{spokenDuration(left)} left to bid</span>
+    </span>
+  );
+}
+
+/** Under the bid buttons: how long is left, and what the server will bid if time runs out. */
+function BidCountdown({ deadline, autoBid }: { deadline: string; autoBid: number }) {
+  const left = useSecondsLeft(deadline, 0);
+  return (
+    <p className={left <= 15 ? 'bid-countdown low' : 'bid-countdown muted'} role="timer" aria-live="off">
+      Bid within <strong>{clock(left)}</strong>, or {autoBid} will be bid for you.
+    </p>
+  );
+}
+
 /** "Reconnecting · 1:23" on a player whose seat is held for them. */
 function Disconnected({ deadline, compact = false }: { deadline: string | null; compact?: boolean }) {
   const left = useSecondsLeft(deadline, RECONNECT_WINDOW_MS);
@@ -450,6 +502,7 @@ function Seat({
   isDealer,
   isTurn,
   wonTrick,
+  bidDeadline,
 }: {
   seat: SeatView;
   pos: TablePos;
@@ -457,6 +510,8 @@ function Seat({
   isDealer: boolean;
   isTurn: boolean;
   wonTrick: boolean;
+  /** When the server bids for this player, while it is their turn to bid. */
+  bidDeadline: string | null;
 }) {
   const cls = ['seat', isMe && 'you', isTurn && 'turn', !seat.connected && 'away'].filter(Boolean).join(' ');
   const cards = `${seat.handCount} card${seat.handCount === 1 ? '' : 's'}`;
@@ -487,6 +542,7 @@ function Seat({
       ) : (
         <BidChip key={seat.bid} bid={seat.bid} won={seat.tricksWon} />
       )}
+      {bidDeadline && <BidClock key={bidDeadline} deadline={bidDeadline} />}
       {!seat.connected && <Disconnected deadline={seat.reconnectDeadline} compact />}
     </li>
   );
@@ -871,6 +927,8 @@ function PlayHint({ game }: { game: GameView }) {
  */
 function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[] }) {
   const { placeBid } = useGame();
+  const { user } = useAuth();
+  const me = user?.id ?? '';
   // The bid just sent: it stays lit and the picker waits until the server answers. An error, or a
   // new request (e.g. re-sent after a reconnect), opens it again.
   const [sent, setSent] = useState<number | null>(null);
@@ -911,6 +969,9 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
           </button>
         ))}
       </div>
+      {game.bidTurn && game.bidTurn.userId === me && (
+        <BidCountdown key={game.bidTurn.deadline} deadline={game.bidTurn.deadline} autoBid={allowed.has(0) ? 0 : 1} />
+      )}
       {blocked.length > 0 && (
         <p className="muted" id="bid-blocked">
           Uneven bidding: you can't bid {blocked.join(' or ')}, because the total would equal the {tricks} trick
@@ -1219,12 +1280,16 @@ function Delta({ value }: { value: number }) {
 }
 
 /** Seconds left until `iso`, ticking. */
+/**
+ * Whole seconds until `iso` (a server deadline), by the server's clock so a device whose clock is
+ * off still counts down to the right moment. Without a deadline, `fallbackMs` from first render.
+ */
 function useSecondsLeft(iso: string | null, fallbackMs: number): number {
-  const [target] = useState(() => (iso ? Date.parse(iso) : Date.now() + fallbackMs));
+  const [target] = useState(() => (iso ? Date.parse(iso) : serverNow() + fallbackMs));
   const end = iso ? Date.parse(iso) : target;
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 250);
+    const t = setInterval(() => setNow(serverNow()), 250);
     return () => clearInterval(t);
   }, []);
   return Math.max(0, Math.ceil((end - now) / 1000));

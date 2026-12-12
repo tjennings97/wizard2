@@ -165,6 +165,8 @@ export interface GameStateView {
   /** Players who left, in the order they left (kept so scoreboards can still name them). */
   droppedPlayers: { userId: string; displayName: string }[];
   winnerUserIds: string[];
+  /** Whose bid it is and when the server bids for them; null outside bidding. Older servers omit it. */
+  bidTurn?: { userId: string; deadline: string } | null;
   /** Who is watching, in arrival order. Older servers omit it. */
   spectators?: { userId: string; displayName: string; avatarConfig: AvatarConfig }[];
 }

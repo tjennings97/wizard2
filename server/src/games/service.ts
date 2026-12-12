@@ -18,6 +18,7 @@ import {
   type Trick,
 } from '../engine';
 import { logger } from '../logger';
+import { ROUND_END_HOLD_MS } from '../shared/roundEnd';
 import { gamesCompletedTotal, gamesStartedTotal, wsReconnectionsTotal } from '../metrics/registry';
 import type { RoomConfig } from '../rooms/rules';
 import {
@@ -114,6 +115,16 @@ export const CONTINUE_DECISION_MS = 60 * 1000;
  */
 export const AUTO_PLAY_MS = 1500;
 
+/**
+ * How long a player has to bid. At the deadline the server bids for them: 0, or 1 when 0 is the
+ * dealer's forbidden bid under uneven bidding. It keeps running while they are away, separately
+ * from the reconnection window. Declaring trump and playing cards have no timer.
+ */
+export const BID_TIME_MS = 2 * 60 * 1000;
+
+/** A player's own bid this soon after one was placed for them is dropped without an error. */
+const LATE_BID_GRACE_MS = 10 * 1000;
+
 /** A game lasts at most this long from game_started. */
 export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 
@@ -135,6 +146,8 @@ export interface SpectatorEntry {
 export type SnapshotView = Omit<GameStateView, 'players'> & {
   players: (GameStateView['players'][number] & { reconnectDeadline: string | null })[];
   spectators: SpectatorEntry[];
+  /** Whose bid it is and when the server bids for them; null outside bidding. */
+  bidTurn: { userId: string; deadline: string } | null;
 };
 
 /** A reconnect that missed more events than this gets the state_snapshot without the replay. */
@@ -201,6 +214,10 @@ class LiveGame {
   readonly spectatorsAway = new Map<string, NodeJS.Timeout>();
   /** Plays the current player's last card for them (scheduleAutoPlay); null when none is due. */
   autoPlayTimer: NodeJS.Timeout | null = null;
+  /** The bidding turn in progress and its deadline (startBidTurn); null outside bidding. */
+  bidTurn: { userId: string; deadline: Date; timer: NodeJS.Timeout | null } | null = null;
+  /** The last bid placed for a player whose time ran out, so their own bid arriving just after is dropped quietly. */
+  lastAutoBid: { userId: string; at: number } | null = null;
   limitTimer: NodeJS.Timeout | null = null;
 
   constructor(readonly game: Game) {}
@@ -229,6 +246,8 @@ export interface GameServiceOptions {
   timeWarningLeadMs?: number;
   /** How long a player with one card left waits before it is played for them. Tests shorten it. */
   autoPlayMs?: number;
+  /** How long a player has to bid before the server bids for them. Tests shorten it. */
+  bidTimeMs?: number;
 }
 
 /** The user_joined broadcast (RealtimeService.userEnteredRoom). */
@@ -277,6 +296,7 @@ export class GameService {
   readonly timeLimitMs: number;
   readonly timeWarningLeadMs: number;
   readonly autoPlayMs: number;
+  readonly bidTimeMs: number;
 
   constructor(private readonly options: GameServiceOptions = {}) {
     this.countdownMs = options.countdownMs ?? COMPLETING_COUNTDOWN_MS;
@@ -285,6 +305,7 @@ export class GameService {
     this.timeLimitMs = options.timeLimitMs ?? GAME_TIME_LIMIT_MS;
     this.timeWarningLeadMs = options.timeWarningLeadMs ?? GAME_TIME_WARNING_LEAD_MS;
     this.autoPlayMs = options.autoPlayMs ?? AUTO_PLAY_MS;
+    this.bidTimeMs = options.bidTimeMs ?? BID_TIME_MS;
   }
 
   /** The socket layer is created after the service, so it is set late. */
@@ -645,89 +666,166 @@ export class GameService {
         return;
       }
       const round = game.currentRound!;
+      const turn = this.startBidTurn(live);
       await this.publish(live, ctx, [
         {
           to: 'room',
           event: 'trump_revealed',
-          payload: trumpRevealedPayload(round.roundNumber, round.trumpSuit, round.trumpCard?.toData() ?? null, round.trumpSource),
+          payload: {
+            ...trumpRevealedPayload(round.roundNumber, round.trumpSuit, round.trumpCard?.toData() ?? null, round.trumpSource),
+            bid_turn: turn,
+          },
           log: {
             eventType: 'trump_declared',
             actorUserId: userId,
             context: { dealerUserId: userId, declaredSuit: round.trumpSuit, dealerHand, roundNumber: round.roundNumber, scoresBeforeRound },
           },
         },
-        this.bidRequest(game),
+        this.bidRequest(live),
       ]);
     }));
   }
 
   async placeBid(roomId: string, ctx: ActionContext & { userId: string }, bid: unknown, idempotencyKey?: unknown): Promise<void> {
-    const { userId } = ctx;
-    const live = this.liveFor(roomId, userId);
-    await this.run(live, ctx, () => this.once(live, userId, idempotencyKey, async () => {
-      const game = live.game;
-      const priorBids = bidsSoFar(game).map((b) => ({ playerId: b.player_id, bid: b.bid }));
-      const handAtBid = game.getPlayer(userId).hand.map((c) => c.toData());
-      const scoresBeforeBid = game.scores;
+    const live = this.liveFor(roomId, ctx.userId);
+    await this.run(live, ctx, () => this.once(live, ctx.userId, idempotencyKey, () => this.applyBid(live, ctx, bid, false)));
+  }
 
-      let result;
-      try {
-        result = game.placeBid(userId, bid as number);
-      } catch (err) {
-        if (!(err instanceof EngineError)) throw err;
-        await this.publish(live, ctx, [
-          { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, err.message) },
-        ]);
+  /**
+   * A bid: the player's own place_bid, or the one the server places when their time runs out
+   * (startBidTurn, `autoBid`). Runs in the game's queue. Starts the next bidder's turn, or ends
+   * bidding (all_bids_placed, the first play_request).
+   */
+  private async applyBid(live: LiveGame, ctx: ActionContext & { userId: string }, bid: unknown, autoBid: boolean): Promise<void> {
+    const { userId } = ctx;
+    const game = live.game;
+    const priorBids = bidsSoFar(game).map((b) => ({ playerId: b.player_id, bid: b.bid }));
+    const handAtBid = game.getPlayer(userId).hand.map((c) => c.toData());
+    const scoresBeforeBid = game.scores;
+
+    let result;
+    try {
+      result = game.placeBid(userId, bid as number);
+    } catch (err) {
+      if (!(err instanceof EngineError)) throw err;
+      if (autoBid) {
+        logger.error({ err, ...this.logFields(live, ctx), bid, event: 'game.auto_bid_failed' }, 'automatic bid refused by the engine');
+        await this.reopenBidTurn(live, ctx);
         return;
       }
+      // Their own bid, just after their time ran out and one was placed for them: that bid stands,
+      // and an error now would only confuse them.
+      const late = live.lastAutoBid;
+      const tooLate = err.code === 'ALREADY_BID' || err.code === 'NOT_YOUR_TURN' || err.code === 'INVALID_PHASE';
+      if (tooLate && late?.userId === userId && Date.now() - late.at < LATE_BID_GRACE_MS) return;
+      await this.publish(live, ctx, [
+        { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, err.message) },
+      ]);
+      return;
+    }
+    if (autoBid) live.lastAutoBid = { userId, at: Date.now() };
 
-      const round = game.currentRound!;
-      const out: Outbound[] = [
-        {
-          to: 'room',
-          event: 'bid_placed',
-          payload: { player_id: userId, bid: result.bid },
-          log: {
-            eventType: 'bid_placed',
-            actorUserId: userId,
-            context: {
-              playerId: userId,
-              bid: result.bid,
-              bidPosition: result.bidPosition,
-              handAtBid,
-              trumpSuit: round.trumpSuit,
-              trumpSource: round.trumpSource,
-              priorBids,
-              roundNumber: round.roundNumber,
-              scoresBeforeBid,
-            },
+    const round = game.currentRound!;
+    const turn = result.biddingComplete ? this.clearBidTurn(live) : this.startBidTurn(live);
+    const out: Outbound[] = [
+      {
+        to: 'room',
+        event: 'bid_placed',
+        payload: { player_id: userId, bid: result.bid, auto_bid: autoBid, bid_turn: turn },
+        log: {
+          eventType: 'bid_placed',
+          actorUserId: userId,
+          context: {
+            playerId: userId,
+            bid: result.bid,
+            autoBid,
+            bidPosition: result.bidPosition,
+            handAtBid,
+            trumpSuit: round.trumpSuit,
+            trumpSource: round.trumpSource,
+            priorBids,
+            roundNumber: round.roundNumber,
+            scoresBeforeBid,
           },
         },
-      ];
-      if (result.biddingComplete) {
-        const bids = bidsSoFar(game);
-        out.push({
-          to: 'room',
-          event: 'all_bids_placed',
-          payload: { bids },
-          log: {
-            eventType: 'all_bids_placed',
-            actorUserId: null,
-            context: {
-              roundNumber: round.roundNumber,
-              bids: Object.fromEntries(bids.map((b) => [b.player_id, b.bid])),
-              bidTotal: round.bidTotal,
-              trickCount: round.roundNumber,
-            },
+      },
+    ];
+    if (result.biddingComplete) {
+      const bids = bidsSoFar(game);
+      out.push({
+        to: 'room',
+        event: 'all_bids_placed',
+        payload: { bids },
+        log: {
+          eventType: 'all_bids_placed',
+          actorUserId: null,
+          context: {
+            roundNumber: round.roundNumber,
+            bids: Object.fromEntries(bids.map((b) => [b.player_id, b.bid])),
+            bidTotal: round.bidTotal,
+            trickCount: round.roundNumber,
           },
-        });
-        out.push(this.playRequest(game));
-      } else {
-        out.push(this.bidRequest(game));
-      }
-      await this.publish(live, ctx, out);
-      this.scheduleAutoPlay(live);
-    }));
+        },
+      });
+      out.push(this.playRequest(game));
+    } else {
+      out.push(this.bidRequest(live));
+    }
+    await this.publish(live, ctx, out);
+    this.scheduleAutoPlay(live);
+  }
+
+  /**
+   * Starts the current bidder's turn: their deadline, after which the server bids for them (0, or
+   * 1 when 0 is forbidden to them), and the bid_turn the broadcast that opens it carries. Replaces
+   * any earlier turn's timer. A bid of their own first wins: the timer finds the turn has moved on.
+   */
+  private startBidTurn(live: LiveGame, extraMs = 0): { player_id: string; deadline: string } {
+    this.clearBidTurn(live);
+    const userId = live.game.currentRound!.currentBidderId!;
+    const ms = this.bidTimeMs + extraMs;
+    const turn: NonNullable<LiveGame['bidTurn']> = { userId, deadline: new Date(Date.now() + ms), timer: null };
+    turn.timer = setTimeout(() => {
+      this.runTimer(live, 'auto-bid', async () => {
+        const game = live.game;
+        if (live.bidTurn !== turn || live.ended || game.phase !== 'bidding' || game.currentRound?.currentBidderId !== userId) return;
+        const allowed = game.currentRound.allowedBids(userId);
+        const bid = allowed.includes(0) ? 0 : allowed.includes(1) ? 1 : allowed[0];
+        const ctx = { userId, traceId: null };
+        if (bid === undefined) {
+          // Not expected: the engine offers no bid to the player whose turn it is.
+          logger.error({ ...this.logFields(live, ctx), event: 'game.auto_bid_failed' }, 'no bid to place for the player');
+          await this.reopenBidTurn(live, ctx);
+          return;
+        }
+        logger.info({ ...this.logFields(live, ctx), bid, event: 'game.auto_bid' }, 'bid time ran out');
+        await this.applyBid(live, ctx, bid, true);
+      });
+    }, ms);
+    turn.timer.unref();
+    live.bidTurn = turn;
+    return { player_id: userId, deadline: turn.deadline.toISOString() };
+  }
+
+  /**
+   * The automatic bid could not be placed (not expected). Give the bidder a fresh turn rather than
+   * leave the game waiting with the clock at 0:00: a new deadline, sent to them in bid_request.
+   */
+  private async reopenBidTurn(live: LiveGame, ctx: ActionContext): Promise<void> {
+    this.startBidTurn(live);
+    await this.publish(live, ctx, [this.bidRequest(live)]);
+  }
+
+  /** Ends the bidding turn in progress, if any. Returns null (no bid_turn) for payloads. */
+  private clearBidTurn(live: LiveGame): null {
+    if (live.bidTurn?.timer) clearTimeout(live.bidTurn.timer);
+    live.bidTurn = null;
+    return null;
+  }
+
+  /** The bid turn as clients may see it: only while the game is actually bidding. */
+  private bidTurnView(live: LiveGame): boolean {
+    return !!live.bidTurn && !live.ended && live.game.phase === 'bidding' && live.game.currentRound?.currentBidderId === live.bidTurn.userId;
   }
 
   async playCard(roomId: string, ctx: ActionContext & { userId: string }, card: unknown, idempotencyKey?: unknown): Promise<void> {
@@ -945,7 +1043,8 @@ export class GameService {
         logger.error({ err, ...this.logFields(live, ctx), roundNumber: rc.roundNumber + 1 }, 'next round deal failed');
         return { out, closesAt: null };
       }
-      out.push(...this.openRound(live, started));
+      // The client shows the last trick and the round summary before this round's events.
+      out.push(...this.openRound(live, started, ROUND_END_HOLD_MS));
       return { out, closesAt: null };
     }
 
@@ -1095,7 +1194,7 @@ export class GameService {
     const game = live.game;
     if (game.phase !== 'round_end' || !game.hasMoreRounds) return [];
     try {
-      return this.openRound(live, game.startRound());
+      return this.openRound(live, game.startRound(), ROUND_END_HOLD_MS);
     } catch (err) {
       logger.error({ err, ...this.logFields(live, ctx) }, 'deal after drop failed');
       return [];
@@ -1215,6 +1314,7 @@ export class GameService {
     if (live.warningTimer) clearTimeout(live.warningTimer);
     if (live.limitTimer) clearTimeout(live.limitTimer);
     if (live.autoPlayTimer) clearTimeout(live.autoPlayTimer);
+    this.clearBidTurn(live);
     live.warningTimer = null;
     live.limitTimer = null;
     live.autoPlayTimer = null;
@@ -1237,12 +1337,16 @@ export class GameService {
   /**
    * The events that open a dealt round: round_started, hand_dealt to each player, then either
    * trump_selection_request to the dealer (Wizard flipped) or trump_revealed and the first
-   * bid_request (suited card, Jester, or no card left to flip).
+   * bid_request (suited card, Jester, or no card left to flip). `holdMs` is added to the first
+   * bidder's time when the client will show the previous round's end first (ROUND_END_HOLD_MS).
    */
-  private openRound(live: LiveGame, started: RoundStarted): Outbound[] {
+  private openRound(live: LiveGame, started: RoundStarted, holdMs = 0): Outbound[] {
     const game = live.game;
     const round = game.currentRound!;
     live.roundStartedAt = new Date();
+    // A re-dealt or new round: any earlier bidding turn is over. Bidding starts below, or after
+    // the dealer declares trump (selectTrump), which has no timer.
+    this.clearBidTurn(live);
     const trumpCard = started.trumpCard?.toData() ?? null;
     const out: Outbound[] = [
       {
@@ -1276,14 +1380,15 @@ export class GameService {
         payload: { player_id: started.dealerId, round_number: started.roundNumber },
       });
     } else {
+      const turn = this.startBidTurn(live, holdMs);
       out.push(
         {
           to: 'room',
           event: 'trump_revealed',
-          payload: trumpRevealedPayload(started.roundNumber, started.trumpSuit, trumpCard, started.trumpSource),
+          payload: { ...trumpRevealedPayload(started.roundNumber, started.trumpSuit, trumpCard, started.trumpSource), bid_turn: turn },
           log: { eventType: 'trump_revealed', actorUserId: null },
         },
-        this.bidRequest(game),
+        this.bidRequest(live),
       );
     }
     return out;
@@ -1300,7 +1405,7 @@ export class GameService {
     if (game.phase === 'trump_declaration') {
       return { event: 'trump_selection_request', payload: { player_id: userId, round_number: game.currentRoundNumber } };
     }
-    if (game.phase === 'bidding') return { event: 'bid_request', payload: bidRequestPayload(game, userId) };
+    if (game.phase === 'bidding') return { event: 'bid_request', payload: { ...bidRequestPayload(game, userId), deadline: this.bidDeadline(live) } };
     if (game.phase === 'trick') return { event: 'play_request', payload: playRequestPayload(game, userId) };
     return null;
   }
@@ -1310,9 +1415,14 @@ export class GameService {
     return { to: 'user', userId: player, event: 'play_request', payload: playRequestPayload(game, player) };
   }
 
-  private bidRequest(game: Game): Outbound {
-    const bidder = game.currentRound!.currentBidderId!;
-    return { to: 'user', userId: bidder, event: 'bid_request', payload: bidRequestPayload(game, bidder) };
+  /** bid_request to the current bidder, with the deadline of the turn startBidTurn began. */
+  private bidRequest(live: LiveGame): Outbound {
+    const bidder = live.game.currentRound!.currentBidderId!;
+    return { to: 'user', userId: bidder, event: 'bid_request', payload: { ...bidRequestPayload(live.game, bidder), deadline: this.bidDeadline(live) } };
+  }
+
+  private bidDeadline(live: LiveGame): string | null {
+    return this.bidTurnView(live) ? live.bidTurn!.deadline.toISOString() : null;
   }
 
   private viewFor(game: Game, userId: string): GameStateView {
@@ -1330,6 +1440,7 @@ export class GameService {
       ...view,
       players: view.players.map((p) => ({ ...p, reconnectDeadline: live.away.get(p.userId)?.deadline.toISOString() ?? null })),
       spectators: [...live.spectators.values()].map((s) => ({ ...s })),
+      bidTurn: this.bidTurnView(live) ? { userId: live.bidTurn!.userId, deadline: live.bidTurn!.deadline.toISOString() } : null,
     };
   }
 

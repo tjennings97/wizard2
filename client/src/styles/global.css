@@ -1396,6 +1396,27 @@ button.avatar-tile:disabled {
   padding: 0 4px;
   white-space: nowrap;
 }
+/* Time left to bid, on the bidder's seat; the warning colour in the last 15 seconds. */
+.seat .badge.bid-clock {
+  font-size: 0.65rem;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+.seat .badge.bid-clock.low {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+/* Under the bid buttons: the same countdown, and what will be bid when it runs out. */
+.bid-countdown {
+  margin: 0;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.bid-countdown.low {
+  color: var(--color-warning);
+}
 
 /* Seven or more players on a phone (up to the 10-player maximum): smaller seats so neighbours
  * don't overlap. The avatar's size is set inline by <Avatar>, hence !important. */

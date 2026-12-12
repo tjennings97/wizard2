@@ -344,6 +344,7 @@ Where the broadcast name differs from the `event_type`: `trump_revealed` after a
 {
   "playerId": "uuid",
   "bid": 3,
+  "autoBid": false,
   "bidPosition": 2,
   "handAtBid": [{ "suit": "hearts", "rank": 10, "type": "suited" }, { "suit": null, "rank": null, "type": "wizard" }],
   "trumpSuit": "hearts",
@@ -353,6 +354,8 @@ Where the broadcast name differs from the `event_type`: `trump_revealed` after a
   "scoresBeforeBid": { "uuid": 85 }
 }
 ```
+
+`autoBid` is `true` when the bidder's 2 minutes ran out and the server bid for them (0, or 1 when 0 was forbidden). Such a bid was not the player's choice, so leave it out of anything learned from decisions.
 
 **card\_played**
 

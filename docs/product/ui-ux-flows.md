@@ -119,6 +119,8 @@ Bidding proceeds in seat order starting left of the dealer. Each player bids 0 t
 
 **Uneven rule:** When the host chose Uneven bidding, from round 2 onward the last bidder’s UI blocks any bid that would make the total equal the trick count. The forbidden bid is shown greyed-out. All other bids remain valid. Round 1 has no forbidden bid.
 
+**Bid timer:** The bidder's seat shows a countdown from 2:00 to everyone (gold, turning to the warning colour in the last 15 seconds). Under your own bid buttons: "Bid within 1:42, or 0 will be bid for you." (1 for a dealer who may not bid 0). At 0:00 the server bids for you and play moves on; a tap that arrives just after is ignored, with no error. If the bidder is disconnected, the banner under the header says "Sam is away. If they don't return, a bid is placed for them in 1:05." instead of "Game paused" (the game is only paused, waiting for them, when it is their turn to declare trump or play).
+
 **Scoreboard during bidding: **Running totals update live. Each player’s row shows their bid once placed; the current bidder is highlighted.
 
 ## Flow 6 — Trick Phase
