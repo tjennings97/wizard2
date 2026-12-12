@@ -142,7 +142,7 @@ export function RoomPage() {
             </label>
             <fieldset className="toggle" disabled={!isHost}>
               <legend>Bid rule</legend>
-              {(['open', 'uneven'] as const).map((rule) => (
+              {(['uneven', 'open'] as const).map((rule) => (
                 <button
                   key={rule}
                   type="button"

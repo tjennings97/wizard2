@@ -401,7 +401,7 @@ describe('room membership events', () => {
     expect(snap.payload).toEqual({
       room_id: roomId,
       host_id: ann.id,
-      config: { roundCount: 20, bidRule: 'open', deckType: 'standard' },
+      config: { roundCount: 20, bidRule: 'uneven', deckType: 'standard' },
       members: [expect.objectContaining({ userId: ann.id, role: 'player', joinOrder: 1, isHost: true, connected: true })],
     });
     const joined = await a.waitFor('user_joined');
@@ -450,7 +450,7 @@ describe('room membership events', () => {
     await join(dan, roomId);
     const danJoined = await a.waitFor('user_joined', (p) => p.user_id === dan.id);
     const cfg = await a.waitFor('room_config_updated', () => true, { from: markA });
-    expect(cfg.payload).toEqual({ room_id: roomId, config: { roundCount: 15, bidRule: 'open', deckType: 'standard' } });
+    expect(cfg.payload).toEqual({ room_id: roomId, config: { roundCount: 15, bidRule: 'uneven', deckType: 'standard' } });
     expect(cfg.index).toBeGreaterThan(danJoined.index);
 
     await join(eve, roomId, 'spectator');

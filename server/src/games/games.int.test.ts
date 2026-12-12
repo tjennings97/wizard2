@@ -135,7 +135,7 @@ describe('starting a game', () => {
       game_id: t.gameId,
       room_id: t.roomId,
       round_count: 20,
-      bid_rule: 'open',
+      bid_rule: 'uneven',
       players: t.players.map((p, i) => ({ user_id: p.id, display_name: p.displayName, avatar_config: TEST_AVATAR, seat_index: i })),
       spectators: [{ user_id: t.spectators[0].id, display_name: 'S1', avatar_config: TEST_AVATAR }],
     });
@@ -331,7 +331,8 @@ describe('bidding', () => {
     expect((await p3.waitFor('invalid_bid_error')).payload).toEqual({
       player_id: ids[2],
       code: 'NOT_YOUR_TURN',
-      reason: expect.any(String),
+      // By name, never by user id.
+      reason: "Not yet: it's P2's turn to bid.",
       min_bid: 0,
       max_bid: 1,
       allowed_bids: [],
@@ -743,7 +744,7 @@ describe('trick play', () => {
     expect((await p3.waitFor('invalid_play_error')).payload).toEqual({
       player_id: ids[2],
       code: 'NOT_YOUR_TURN',
-      reason: expect.any(String),
+      reason: "Not yet: it's P2's turn to play.",
       legal_cards: [],
     });
     emit(p2, 'play_card', { card: card(S('hearts', 9)) });

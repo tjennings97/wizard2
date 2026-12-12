@@ -119,7 +119,7 @@ Key schema notes:
 - Max rounds: `Math.floor(deckSize / playerCount)`
 - Trump determination: suited card → sets trump; Jester → no trump; Wizard → dealer declares; last round if `deckSize % playerCount === 0` → no trump
 - Trick winner priority: **first Wizard → highest trump → highest led suit → first Jester**
-- Bid total rule: open (default) or uneven (dealer's bid cannot make sum equal trick count)
+- Bid total rule: uneven (default; dealer's bid cannot make sum equal trick count, from round 2) or open
 
 ## Key Behaviors
 

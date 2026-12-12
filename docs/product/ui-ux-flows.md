@@ -73,7 +73,7 @@ This flow covers the waiting room from entry through game start. Host and non-ho
 | Control | Options | Notes |
 | --- | --- | --- |
 | Round count | 1 – floor(60 / max(3, playerCount)) | Never more than 20 (the 3-player maximum), even before 3 players have joined. Selector updates live as players join/leave |
-| Bid rule | Open bidding (default) / Uneven | Uneven: dealer’s bid cannot make sum equal trick count (from round 2; round 1 is unrestricted) |
+| Bid rule | Uneven (default) / Open bidding | Uneven: dealer’s bid cannot make sum equal trick count (from round 2; round 1 is unrestricted) |
 | Start game | Button enabled when ≥ 3 players | Disabled below 3 players; grayed with count shown |
 
 **Host transfer:** If the host leaves before the game starts, or is disconnected for 2 minutes, the role passes automatically to the next player by join order (for a disconnect, the next connected player; the old host stays as a player). The new host is notified via `host_changed`; no page reload required.
