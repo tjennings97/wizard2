@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { AvatarConfig } from '../api/types';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { AvatarPicker } from '../components/AvatarPicker';
+import { DEFAULT_HAIR_COLOR } from '../../../server/src/shared/avatar';
 import { Field } from '../components/Field';
 import { PlayerStats } from '../components/PlayerStats';
 import { useAuth } from '../context/AuthContext';
@@ -94,7 +95,11 @@ function FormError({ error }: { error: string | null }) {
 }
 
 const sameAvatar = (a: AvatarConfig, b: AvatarConfig) =>
-  a.head === b.head && a.skin === b.skin && a.face === b.face && a.hair === b.hair;
+  a.head === b.head &&
+  a.skin === b.skin &&
+  a.face === b.face &&
+  a.hair === b.hair &&
+  (a.hairColor ?? DEFAULT_HAIR_COLOR) === (b.hairColor ?? DEFAULT_HAIR_COLOR);
 
 /**
  * The current avatar, and the picker behind "Change avatar". Saving sends the whole config; the

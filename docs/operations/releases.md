@@ -31,7 +31,7 @@ Each entry has:
 
 Steps a merged PR needs at the next release. Add a line per step, naming the PR; the release clears them.
 
-None.
+- **Hair color (`hair-colour` branch):** in the release entry's deploy notes, record that this release is the earliest a rollback may go to without breaking avatar saves: code from before it rejects the new `hairColor` key, so after a rollback past it, players who chose a hair color get `400 VALIDATION_ERROR` ("Unknown key: hairColor") when saving their avatar until this release is redeployed. Avatars still display. No migration, no data change.
 
 ## release-2026-12-01: Launch
 

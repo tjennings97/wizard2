@@ -1,6 +1,9 @@
 import {
   AVATAR_KEYS,
   AVATAR_OPTIONS,
+  DEFAULT_HAIR_COLOR,
+  HAIR_COLORS,
+  HAIR_COLOR_OPTIONS,
   randomAvatarConfig,
   type AvatarConfig,
   type AvatarKey,
@@ -23,8 +26,9 @@ interface AvatarPickerProps {
 }
 
 /**
- * Live preview plus one row of option tiles per key (docs/architecture/avatar-system.md). Each
- * tile shows the whole avatar with that option, so skin tones and hairstyles are seen in context.
+ * Live preview plus one row of option tiles per key, then hair color (docs/architecture/avatar-system.md).
+ * Each tile shows the whole avatar with that option, so skin tones, hairstyles and hair colors are seen
+ * in context.
  */
 export function AvatarPicker({ value, onChange, disabled, error }: AvatarPickerProps) {
   return (
@@ -57,6 +61,27 @@ export function AvatarPicker({ value, onChange, disabled, error }: AvatarPickerP
           </div>
         </fieldset>
       ))}
+      <fieldset className="avatar-options" disabled={disabled}>
+        <legend>Hair color</legend>
+        <div className="avatar-tiles">
+          {HAIR_COLOR_OPTIONS.map((slug) => {
+            const selected = (value.hairColor ?? DEFAULT_HAIR_COLOR) === slug;
+            return (
+              <button
+                key={slug}
+                type="button"
+                className={selected ? 'avatar-tile selected' : 'avatar-tile'}
+                aria-pressed={selected}
+                aria-label={`Hair color: ${HAIR_COLORS[slug].name}`}
+                title={HAIR_COLORS[slug].name}
+                onClick={() => onChange({ ...value, hairColor: slug })}
+              >
+                <Avatar config={{ ...value, hairColor: slug }} size={AVATAR_SIZE.tile} />
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
       {error && (
         <p className="field-error" role="alert">
           {error}

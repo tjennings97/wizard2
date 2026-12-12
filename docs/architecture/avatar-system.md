@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Avatar System gives each Wizard player a persistent visual identity displayed in lobbies, rooms, game seats and scoreboards. Each player builds an avatar by choosing four parts: head shape, skin tone, face and hair. The choice is stored as four slugs in `users.avatar_config`. The browser draws the avatar from app-provided SVG layer files bundled with the client. No SVG or image is ever uploaded, stored or served by the server.
+The Avatar System gives each Wizard player a persistent visual identity displayed in lobbies, rooms, game seats and scoreboards. Each player builds an avatar by choosing head shape, skin tone, face, hair and hair color. The choice is stored as slugs in `users.avatar_config`. The browser draws the avatar from app-provided SVG layer files bundled with the client. No SVG or image is ever uploaded, stored or served by the server.
 
 This spec covers the avatar data model, API contract, frontend rendering, and edge-case handling. It is the authoritative reference for the avatar feature.
 
@@ -10,7 +10,7 @@ This spec covers the avatar data model, API contract, frontend rendering, and ed
 
 ## Avatar Configuration
 
-Each player has exactly one avatar, defined by four required keys: `head`, `skin`, `face` and `hair`. Every value is a slug from the option catalog below. There is no separate avatar catalog table or player-avatar join table.
+Each player has exactly one avatar, defined by four required keys, `head`, `skin`, `face` and `hair`, and one optional key, `hairColor`. Every value is a slug from the option catalog below. Any other key is rejected. There is no separate avatar catalog table or player-avatar join table.
 
 ### Option catalog
 
@@ -20,18 +20,22 @@ Each player has exactly one avatar, defined by four required keys: `head`, `skin
 | `skin` | 6 | `skin-01` … `skin-06` | Fill colour applied to the head layer (not a file) |
 | `face` | 6 | `face-01` … `face-06` | Facial features (an SVG layer file) |
 | `hair` | 8 | `hair-01` … `hair-08` | Hairstyle (an SVG layer file) |
+| `hairColor` (optional) | 6 | `hair-color-01` … `hair-color-06` | Fill color applied to the hair layer (not a file): Black, Dark brown, Brown, Auburn, Blonde, Grey |
 
-- Slugs are two-digit, zero-padded, and match `^(head|skin|face|hair)-\d{2}$`.
+- Slugs are two-digit, zero-padded, and match `^(head|skin|face|hair)-\d{2}$`, or `^hair-color-\d{2}$` for `hairColor`.
 - The catalog lives in one shared module that both the client and the server import, so they always agree on valid slugs. Skin colour values (hex) are defined in that module next to the skin slugs.
-- **Hair colour** is fixed in v1: every hairstyle uses the same colour, set with a single fill value. Hair layers are drawn with a fill (not baked-in colours) so a hair-colour choice can be added later without redrawing them. Adding one would add a fifth key and change this spec.
+- **Hair color** (`hairColor`) is optional. A config without it (every config saved before hair colors were added, and any sent by an older client) is drawn in `hair-color-01`, Black (`#1f1712`), the one color every avatar had before; so no stored config needed rewriting. Hair color hex values are in the shared module next to the slugs. "Surprise me" and new random configs include one.
+- **Rollback:** code from before hair colors rejects `hairColor` as an unknown key. After a rollback past this change, a player who chose a hair color gets a validation error when saving their profile, until the change is redeployed. Drawing avatars is not affected.
 - Adding options later is safe. Removing or renaming a slug needs a migration that rewrites stored configs, because the server rejects unknown slugs.
 
 ## Data Model
 
 ```
-avatar_config  jsonb, NOT NULL — { head, skin, face, hair }, each a slug from the
-               option catalog. Example:
-               {"head": "head-02", "skin": "skin-04", "face": "face-01", "hair": "hair-07"}
+avatar_config  jsonb, NOT NULL — { head, skin, face, hair, hairColor? }, each a slug
+               from the option catalog; hairColor is optional (absent in rows saved
+               before hair colors). Example:
+               {"head": "head-02", "skin": "skin-04", "face": "face-01", "hair": "hair-07",
+                "hairColor": "hair-color-05"}
 ```
 
 - Every user has an avatar. `avatar_config` is required at registration and is never null.
@@ -48,9 +52,9 @@ Avatar data is read and written via the existing user endpoints. All endpoints r
 | GET | `/users/me` | Returns the authenticated user's profile, including `avatarConfig` |
 | PATCH | `/users/me` | Pass `avatarConfig` to change the avatar |
 
-- **Register:** `avatarConfig: { head, skin, face, hair }` is required. `avatarSvg` is not part of the API; if a client sends it, it is never stored or returned.
+- **Register:** `avatarConfig: { head, skin, face, hair, hairColor? }` is required (`hairColor` optional). `avatarSvg` is not part of the API; if a client sends it, it is never stored or returned.
 - **PATCH `/users/me`:** `avatarConfig` may be sent alone or with other mutable fields (`displayName`, password changes). The whole object is replaced; partial configs are rejected. Returns the updated `User` on 200. Idempotent.
-- **Validation (both routes):** `avatarConfig` must be an object with exactly the keys `head`, `skin`, `face` and `hair`, each a string from that key's catalog. A missing key, an extra key, a wrong type or any unknown slug (for example `../x`, `<svg>`, `Round`, or a valid slug under the wrong key such as `head: "hair-01"`) returns `400 VALIDATION_ERROR`.
+- **Validation (both routes):** `avatarConfig` must be an object with the keys `head`, `skin`, `face` and `hair`, each a string from that key's catalog, and may have `hairColor`, a string from the hair color catalog. A missing required key, any other key, a wrong type or any unknown slug (for example `../x`, `<svg>`, `Round`, a valid slug under the wrong key such as `head: "hair-01"`, or a `hairColor` that is not a catalog slug, including `null` or a hex value) returns `400 VALIDATION_ERROR`.
 - `User` objects (REST and socket payloads) carry `avatarConfig` and no `avatarSvg`.
 
 ## Rendering
@@ -63,7 +67,7 @@ Avatars are images only in v1: no frames, badges or overlays.
 
 1. `head` — filled with the `skin` colour (via a CSS custom property, for example `--avatar-skin`)
 2. `face`
-3. `hair` — filled with the fixed hair colour (`--avatar-hair`)
+3. `hair` — filled with the `hairColor` color, or Black when the config has none (`--avatar-hair`)
 
 All layer files share one `viewBox` (`0 0 100 100`) so they line up at any size. Real art can replace the placeholder files later without code changes, as long as it keeps the `viewBox` and fills.
 
