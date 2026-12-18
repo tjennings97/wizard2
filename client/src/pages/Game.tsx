@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
 import { Link, useParams } from 'react-router';
 import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
@@ -21,6 +21,9 @@ import { canMoveCards, pageRect, settle, slide, sweep, travel, trickTimeline, ty
 import { useRealtime } from '../context/SocketContext';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { Stands } from '../components/Stands';
+import { Dialog } from '../components/Dialog';
+import { Menu } from '../components/Menu';
+import { BookIcon, RulesDialog } from '../components/Rules';
 import { RECONNECT_WINDOW_MS } from '../../../server/src/shared/reconnect';
 import { ROUND_SUMMARY_MS } from '../../../server/src/shared/roundEnd';
 import { serverNow } from '../socket/serverClock';
@@ -102,29 +105,6 @@ function useLeave(roomId: string) {
     }
   };
   return { leave, leaving, error };
-}
-
-/** "Leave game": a quit. The player cannot come back as a player, so confirm first. */
-function LeaveGame({ game }: { game: GameView }) {
-  const { leave, leaving, error } = useLeave(game.roomId);
-  const label = game.isSpectator ? 'Stop watching' : 'Leave game';
-  const onClick = () => {
-    if (game.isSpectator || window.confirm('Leave this game? You cannot rejoin it as a player (you may watch it as a spectator).')) {
-      void leave();
-    }
-  };
-  return (
-    <>
-      <button type="button" className="link" onClick={onClick} disabled={leaving}>
-        {label}
-      </button>
-      {error && (
-        <span className="error" role="alert">
-          {error}
-        </span>
-      )}
-    </>
-  );
 }
 
 const nameOf = (game: GameView, id: string | null, me: string) =>
@@ -233,6 +213,8 @@ function useShowStands(): [boolean, () => void] {
 function Board({ game }: { game: GameView }) {
   const { user } = useAuth();
   const [showStands, toggleStands] = useShowStands();
+  // Leave game lives in the menu; its error shows under the bar, where it has room to wrap.
+  const leaveState = useLeave(game.roomId);
   const { playCard } = useGame();
   const { toast } = useToast();
   const me = user?.id ?? '';
@@ -276,17 +258,24 @@ function Board({ game }: { game: GameView }) {
     <main className={game.isSpectator ? 'game watching' : 'game'}>
       <div className="game-head">
         <header className="game-bar">
-          <span>
-            Round <strong>{game.roundNumber}</strong> of {game.roundCount}
-          </span>
-          <span>
-            Bids <strong>{bidTotal}</strong> / {game.roundNumber} trick{game.roundNumber === 1 ? '' : 's'}
-          </span>
-          <span className="muted">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</span>
-          {game.isSpectator && <span className="badge">Spectating</span>}
-          <Watching game={game} me={me} showStands={showStands} onToggleStands={toggleStands} />
-          <LeaveGame game={game} />
+          <div className="game-bar-stats">
+            <span>
+              Round <strong>{game.roundNumber}</strong> of {game.roundCount}
+            </span>
+            <span>
+              Bids <strong>{bidTotal}</strong> / {game.roundNumber} trick{game.roundNumber === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="game-bar-end">
+            {game.isSpectator && <span className="badge">Spectating</span>}
+            <GameMenu game={game} me={me} showStands={showStands} onToggleStands={toggleStands} leaveState={leaveState} />
+          </div>
         </header>
+        {leaveState.error && (
+          <p className="error" role="alert">
+            {leaveState.error}
+          </p>
+        )}
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
         {stalled && <StalledBanner seat={stalled} me={me} bidDeadline={game.bidTurn?.userId === stalled.userId ? game.bidTurn.deadline : null} />}
         {game.notice && <GameNotice text={game.notice} />}
@@ -347,49 +336,125 @@ function bidProgress(seat: SeatView): string {
 }
 
 /**
- * Who is watching: "Watching 2" in the header opens the list of names under it (a tap, never a
- * hover). Hidden while nobody is watching. The list follows user_joined / user_left.
+ * The game menu: a ⋯ button at the right of the game bar holding what is not needed every turn:
+ * the bid rule (text only), Watching (when anyone is), Rules and Leave game / Stop watching
+ * (docs/product/ui-ux-flows.md, Game menu). No count on the button: the spectators' heads around
+ * the table already show that someone is watching. Watching and Rules open as popups (Dialog);
+ * focus returns to the ⋯ button when they close.
  */
-function Watching({ game, me, showStands, onToggleStands }: { game: GameView; me: string; showStands: boolean; onToggleStands: () => void }) {
-  const [open, setOpen] = useState(false);
-  const listId = useId();
+function GameMenu({
+  game,
+  me,
+  showStands,
+  onToggleStands,
+  leaveState: { leave, leaving },
+}: {
+  game: GameView;
+  me: string;
+  showStands: boolean;
+  onToggleStands: () => void;
+  leaveState: ReturnType<typeof useLeave>;
+}) {
+  const [dialog, setDialog] = useState<'watching' | 'rules' | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const n = game.spectators.length;
-  useEffect(() => {
-    if (n === 0) setOpen(false);
-  }, [n]);
-  if (n === 0) return null;
+  const closeDialog = useCallback(() => {
+    setDialog(null);
+    button.current?.focus();
+  }, []);
+  // A quit: the player cannot come back as a player, so confirm first.
+  const onLeave = () => {
+    if (game.isSpectator || window.confirm('Leave this game? You cannot rejoin it as a player (you may watch it as a spectator).')) {
+      void leave();
+    }
+  };
+
   return (
-    <span className="watching" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-      <button
-        type="button"
-        className="ghost watching-toggle"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((o) => !o)}
+    <>
+      <Menu
+        label="Game menu"
+        buttonRef={button}
+        toggle={
+          <span aria-hidden="true" className="dots">
+            ⋯
+          </span>
+        }
       >
-        <EyeIcon />
-        Watching <strong>{n}</strong>
-      </button>
-      {open && (
-        <div id={listId} className="watching-list">
-          <ul aria-label="Spectators">
-            {game.spectators.map((s) => (
-              <li key={s.userId}>
-                <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
-                <span>
-                  {s.displayName}
-                  {s.userId === me ? ' (you)' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <button type="button" role="switch" aria-checked={showStands} className="ghost stands-switch" onClick={onToggleStands}>
-            <span>Show on table</span>
-            <span className="switch-track" aria-hidden="true" />
-          </button>
-        </div>
+        {(close) => (
+          <>
+            <p className="menu-info">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</p>
+            {n > 0 && (
+              <button type="button" className="ghost" onClick={() => {
+                  close();
+                  setDialog('watching');
+                }} aria-haspopup="dialog">
+                <EyeIcon />
+                Watching <strong>{n}</strong>
+              </button>
+            )}
+            <button type="button" className="ghost" onClick={() => {
+                close();
+                setDialog('rules');
+              }} aria-haspopup="dialog">
+              <BookIcon />
+              Rules
+            </button>
+            <button type="button" className="ghost menu-danger" onClick={() => {
+                close();
+                onLeave();
+              }} disabled={leaving}>
+              {game.isSpectator ? 'Stop watching' : 'Leave game'}
+            </button>
+          </>
+        )}
+      </Menu>
+      {dialog === 'rules' && <RulesDialog bidRule={game.bidRule} onClose={closeDialog} />}
+      {dialog === 'watching' && (
+        <WatchingDialog game={game} me={me} showStands={showStands} onToggleStands={onToggleStands} onClose={closeDialog} />
       )}
-    </span>
+    </>
+  );
+}
+
+/**
+ * Who is watching: the spectators' avatars and names in the order they arrived, updated live
+ * (user_joined / user_left), and the Show on table switch for the heads around the table.
+ */
+function WatchingDialog({
+  game,
+  me,
+  showStands,
+  onToggleStands,
+  onClose,
+}: {
+  game: GameView;
+  me: string;
+  showStands: boolean;
+  onToggleStands: () => void;
+  onClose(): void;
+}) {
+  return (
+    <Dialog title="Watching" onClose={onClose} className="watching-sheet">
+      {game.spectators.length === 0 ? (
+        <p className="muted">No one is watching now.</p>
+      ) : (
+        <ul className="watching-names" aria-label="Spectators">
+          {game.spectators.map((s) => (
+            <li key={s.userId}>
+              <Avatar config={s.avatarConfig} size={AVATAR_SIZE.header} />
+              <span>
+                {s.displayName}
+                {s.userId === me ? ' (you)' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" role="switch" aria-checked={showStands} className="ghost stands-switch" onClick={onToggleStands}>
+        <span>Show on table</span>
+        <span className="switch-track" aria-hidden="true" />
+      </button>
+    </Dialog>
   );
 }
 

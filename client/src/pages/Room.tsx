@@ -7,6 +7,7 @@ import { useRealtime, type RoomView } from '../context/SocketContext';
 import { useAction } from '../hooks/useAction';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { useToast } from '../components/Toast';
+import { Rules } from '../components/Rules';
 
 /**
  * The room before the game (docs/design/ui-foundation.md, "Room / Pre-Game"): the players are the
@@ -54,9 +55,12 @@ export function RoomPage() {
         <h1>
           Room <code title={room.roomId}>{room.roomId.slice(0, 8)}</code>
         </h1>
-        <button type="button" onClick={leave} disabled={busy}>
-          Leave room
-        </button>
+        <div className="bar-actions">
+          <Rules bidRule={room.config.bidRule} />
+          <button type="button" onClick={leave} disabled={busy}>
+            Leave room
+          </button>
+        </div>
       </header>
 
       {error && (
