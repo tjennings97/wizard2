@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
 import { BugReport } from './components/BugReport';
 import { useAuth } from './context/AuthContext';
@@ -14,6 +15,9 @@ import { RegisterPage } from './pages/Register';
 import { ResetPasswordPage } from './pages/ResetPassword';
 import { RoomPage } from './pages/Room';
 
+/** The tutorial demo, loaded on first use: it bundles the game engine and the computer players. */
+const DemoPage = lazy(() => import('./demo/DemoPage'));
+
 function AuthenticatedRoutes() {
   useLocationSync();
   return (
@@ -23,6 +27,14 @@ function AuthenticatedRoutes() {
       <Route path="/game/:id" element={<GamePage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/admin" element={<AdminPage />} />
+      <Route
+        path="/demo"
+        element={
+          <Suspense fallback={<p className="page muted">Loading the tutorial…</p>}>
+            <DemoPage />
+          </Suspense>
+        }
+      />
       {/* Just signed up or in: the signed-out pages have nothing to show. */}
       <Route path="/register" element={<Navigate to="/" replace />} />
       <Route path="/reset-password" element={<Navigate to="/" replace />} />

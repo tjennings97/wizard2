@@ -3149,3 +3149,26 @@ button.menu-toggle {
     animation: none;
   }
 }
+
+/* Tutorial coaching (Coach in pages/Game.tsx, demo only): a card under the game bar. */
+.coach {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-notice);
+  border-left: 4px solid var(--accent-gold);
+  border-radius: var(--radius-panel);
+  animation: fade-in var(--duration-normal) var(--ease-decelerate);
+}
+.coach-title {
+  margin: 0 0 2px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+.coach-text {
+  margin: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .coach {
+    animation: none;
+  }
+}

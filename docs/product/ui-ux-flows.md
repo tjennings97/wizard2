@@ -60,9 +60,17 @@ The lobby is the default screen for any authenticated user not in a game. All ac
 
 &#91;embedded content: lobby flow · room listing, presence, four actions\]
 
-**Lobby header:** The Wizard brand on the left; on the right your avatar (with your name beside it from 480px), which opens the **account menu**: "Signed in as *name*", **Profile**, **Rules**, **Admin** (admins only) and **Log out**, set apart at the bottom. It opens and closes like the game menu (Flow 3, Game menu), so the header stays on one row on a phone.
+**Lobby header:** The Wizard brand on the left; on the right your avatar (with your name beside it from 480px), which opens the **account menu**: "Signed in as *name*", **Profile**, **Rules**, **Play the tutorial**, **Admin** (admins only) and **Log out**, set apart at the bottom. It opens and closes like the game menu (Flow 3, Game menu), so the header stays on one row on a phone.
 
 **Constraints: **A user already in a game (as player or spectator) cannot open or join another room — the lobby disables those actions. COMPLETING and CLOSED rooms are not shown. Spectators joining an in-progress game see the board but never receive hand data (`hand_dealt` is player-specific only).
+
+**Tutorial demo (`/demo`):** **Play the tutorial** in the account menu starts a short guided game against three computer players (Ada, Merlin and Rowan), with no wait for other people. It uses the real game board. Three rounds, uneven bidding, about two minutes:
+
+1. One card each, hearts trump: you hold a Wizard and are told to bid 1. Every card is a last card, so all are played automatically.
+2. No trump (a Jester is turned up): you lead your Ace of spades and everyone follows spades; your Jester then leads the last trick and loses.
+3. You deal and bid last: the others bid 2, so 1 (your Wizard's natural bid) is greyed out and you are told to bid 2. Diamonds are led and you must follow; then you trump a heart trick with a low spade and your Wizard takes the last trick.
+
+A coaching card under the game bar says what is happening: each round's introduction, a tip on your bid, a tip on each play (scripted for the plays above, shown only while the table is as the tip describes, so a different earlier play gets the general hints instead: whether you lead, must follow suit, may trump in, or face a Wizard or only Jesters), who won each trick and why (first Wizard, highest trump, highest card of the suit led), and how your round was scored ("You bid 1 and won 1 trick: exactly right, so 20 + 10 × 1 = 30"). You may play any legal card; the coaching only suggests. Computer players take about 0.7 s per move, a last card plays itself after 1.5 s, and the round summary shows between rounds as in a real game. The game menu's last item is **Exit tutorial** (no confirmation), which returns to the lobby. The game-over screen adds "That's the tutorial. Nothing was saved." and returns to the lobby after its countdown. Nothing is sent to the server: no room, no game record, no stats.
 
 ## Flow 3 — Room & Pre-Game
 
