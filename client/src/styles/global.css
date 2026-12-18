@@ -1631,6 +1631,9 @@ button.avatar-tile:disabled {
    arc's tilt uses the separate rotate property, so the FLIP slide (a transform) composes with it. */
 .hand {
   position: relative;
+  /* Its own stacking context: the cards' z-indexes (1..n, up to 20) stay inside the hand, so cards
+     from the 10th on never paint over the trump sheet or other overlays (z-index 10). */
+  isolation: isolate;
   list-style: none;
   margin: 0;
   padding: 0;
