@@ -211,7 +211,7 @@ Key design decisions for each of your 10 flows, based on what matters most per s
 
 **Round End / Scoring (Flow 7)** Full-screen modal overlay (not navigation). Shows each player in a results table: bid, won, delta (colored), new cumulative. Animate the delta numbers counting up. "Next Round" happens automatically — show a 3-second countdown so players can read the scores before it clears.
 
-**Game End (Flow 8)** Celebration moment — winner(s) get visual emphasis (gold crown, name in Cinzel Decorative, confetti burst). Full scoreboard below as a round-by-round table. 30-second countdown timer at the bottom: "Returning to lobby in 0:28…" with a Leave Now button for impatient players.
+**Game End (Flow 8)** Celebration moment — winner(s) get visual emphasis (gold crown, name in Cinzel Decorative, confetti burst). Full scoreboard below as a round-by-round table: one column per player, each cell the running total with bid/won and the round's change beneath it on phones (on one line from 640px), so four players fit at 375px. With more players the table scrolls sideways: the Round column stays in place, and a shadow at the edge shows there are more columns. The in-game scoreboard's Round by round view is the same table. 30-second countdown timer at the bottom: "Returning to lobby in 0:28…" with a Leave Now button for impatient players.
 
 **Player Drop (Flow 9)** Disconnect state: that player's seat dims, a disconnect icon replaces their avatar, and a 2-minute timer badge counts down on their seat. If the game pauses for their turn, show a "Game paused — waiting for reconnect" banner. The continue-or-end prompt (2-player scenario) is a modal with a 60s countdown — both players must see it and respond.
 

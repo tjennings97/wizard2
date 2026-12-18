@@ -12,6 +12,7 @@ import type {
   Suit,
   TrumpSource,
 } from '../api/types';
+import { leaveRoom } from '../api/rooms';
 import type { Envelope } from '../socket/client';
 import { noteServerTime } from '../socket/serverClock';
 import { useAuth } from './AuthContext';
@@ -171,7 +172,7 @@ export const ABANDON_MESSAGES: Record<AbandonReason, string> = {
   server_restart: 'The server restarted, so your game was stopped. No result was recorded.',
 };
 
-type Action =
+export type Action =
   | { type: 'reset' }
   | {
       type: 'game_started';
@@ -374,7 +375,7 @@ function nextSeat(seats: SeatView[], userId: string): string {
   return seats[(i + 1) % seats.length].userId;
 }
 
-function reducer(state: State, action: Action): State {
+export function reducer(state: State, action: Action): State {
   if (action.type === 'reset') return null;
   if (action.type === 'game_started') {
     return {
@@ -678,8 +679,20 @@ export function isLegal(game: GameView, card: Card): boolean {
   return !!game.playRequest?.legalCards.some((c) => sameCard(c, card));
 }
 
-interface GameValue {
+/** A tutorial hint shown above the table (the demo only; null in a real game). */
+export interface CoachTip {
+  title: string;
+  text: string;
+}
+
+export interface GameValue {
   game: GameView | null;
+  /** Leaves the game: POST /rooms/{roomId}/leave in a real game; back to the lobby in the demo. */
+  leave(): Promise<void>;
+  /** The demo's coaching for this moment, or null. */
+  coach: CoachTip | null;
+  /** True in the tutorial demo, which runs in the browser and saves nothing. */
+  isDemo: boolean;
   /** Shown in the lobby after the game this client was showing was abandoned (e.g. a restart). */
   lobbyNotice: string | null;
   selectTrump(suit: Suit): void;
@@ -693,14 +706,17 @@ interface GameValue {
 }
 
 /** Longest a round's end holds back the next round's events (sweep + summary take about 6 s). */
-const HOLD_LIMIT_MS = 15_000;
+export const HOLD_LIMIT_MS = 15_000;
 
 /** Client keepalive (docs/api/websocket-events.md, ping). */
 const PING_INTERVAL_MS = 15_000;
 
 const GameContext = createContext<GameValue | null>(null);
 
-type Payloads = {
+/** Provides a game to the game page: the live socket game (GameProvider) or the demo. */
+export const GameValueProvider = GameContext.Provider;
+
+export type Payloads = {
   game_started: {
     game_id: string;
     room_id: string;
@@ -736,6 +752,102 @@ type Payloads = {
   lobby_snapshot: unknown;
   room_snapshot: unknown;
 };
+
+type PlayEvent =
+  | 'round_started'
+  | 'hand_dealt'
+  | 'trump_revealed'
+  | 'trump_selection_request'
+  | 'bid_request'
+  | 'bid_placed'
+  | 'all_bids_placed'
+  | 'play_request'
+  | 'card_played'
+  | 'trick_complete'
+  | 'round_complete'
+  | 'game_over'
+  | 'invalid_bid_error'
+  | 'invalid_trump_error'
+  | 'invalid_play_error';
+
+/**
+ * The reducer action for each game-play event, as a pure function of its payload. Shared by the
+ * socket (GameProvider) and the tutorial demo (demo/DemoGame.tsx), which builds the same payloads
+ * in the browser, so both drive the board the same way. `userId` is the viewer.
+ */
+export const PLAY_ACTIONS: { [E in PlayEvent]: (p: Payloads[E], seq: number, userId: string) => Action } = {
+  round_started: (p, seq) => ({ type: 'round_started', seq, roundNumber: p.round_number, dealerId: p.dealer_id, trumpSuit: p.trump_suit, trumpCard: p.trump_card }),
+  hand_dealt: (p, seq) => ({ type: 'hand_dealt', seq, hand: p.hand, roundNumber: p.round_number }),
+  trump_revealed: (p, seq) => ({
+    type: 'trump_revealed',
+    seq,
+    trumpSuit: p.trump_suit,
+    trumpCard: p.trump_card,
+    trumpSource: p.trump_source,
+    bidTurn: p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
+  }),
+  trump_selection_request: (_p, seq) => ({ type: 'trump_selection_request', seq }),
+  bid_request: (p, seq) => ({ type: 'bid_request', seq, allowedBids: p.allowed_bids }),
+  bid_placed: (p, seq, userId) => ({
+    type: 'bid_placed',
+    seq,
+    userId,
+    playerId: p.player_id,
+    bid: p.bid,
+    bidTurn: p.bid_turn === undefined ? undefined : p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
+  }),
+  all_bids_placed: (p, seq) => ({ type: 'all_bids_placed', seq, bids: p.bids }),
+  play_request: (p, seq) => ({ type: 'play_request', seq, trickNumber: p.trick_number, legalCards: p.legal_cards }),
+  card_played: (p, seq, userId) => ({
+    type: 'card_played',
+    seq,
+    userId,
+    playerId: p.player_id,
+    card: p.card,
+    trickNumber: p.trick_number,
+    currentWinnerId: p.current_winner_id,
+  }),
+  trick_complete: (p, seq) => ({ type: 'trick_complete', seq, winnerId: p.winner_id, cards: p.cards_played, trickNumber: p.trick_number }),
+  round_complete: (p, seq) => ({ type: 'round_complete', seq, roundNumber: p.round_number, scores: p.scores_this_round, totals: p.cumulative_scores }),
+  game_over: (p, seq) => ({
+    type: 'game_over',
+    seq,
+    status: p.status ?? 'complete',
+    finalScores: p.final_scores,
+    winnerIds: p.winner_ids,
+    closesAt: p.closes_at,
+  }),
+  invalid_bid_error: (p, seq) => ({ type: 'error', seq, reason: p.reason, allowedBids: p.allowed_bids }),
+  invalid_trump_error: (p, seq) => ({ type: 'error', seq, reason: p.reason }),
+  invalid_play_error: (p, seq) => ({ type: 'error', seq, reason: p.reason, legalCards: p.legal_cards }),
+};
+
+/** Play events sent to the whole room (tracked for gaps); the rest go to one player. */
+const BROADCAST_PLAY_EVENTS = new Set<PlayEvent>([
+  'round_started',
+  'trump_revealed',
+  'bid_placed',
+  'all_bids_placed',
+  'card_played',
+  'trick_complete',
+  'round_complete',
+  'game_over',
+]);
+
+/** The game_started action, for the socket and the demo. */
+export function gameStartedAction(p: Payloads['game_started'], seq: number, userId: string): Action {
+  return {
+    type: 'game_started',
+    seq,
+    userId,
+    gameId: p.game_id,
+    roomId: p.room_id,
+    roundCount: p.round_count,
+    bidRule: p.bid_rule,
+    players: p.players,
+    spectators: (p.spectators ?? []).map((s) => ({ userId: s.user_id, displayName: s.display_name, avatarConfig: s.avatar_config })),
+  };
+}
 
 function newKey(): string | undefined {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined;
@@ -786,84 +898,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
     on('game_started', (p, seq) => {
       lastSeqRef.current = seq;
-      dispatch({
-        type: 'game_started',
-        seq,
-        userId,
-        gameId: p.game_id,
-        roomId: p.room_id,
-        roundCount: p.round_count,
-        bidRule: p.bid_rule,
-        players: p.players,
-        spectators: (p.spectators ?? []).map((s) => ({ userId: s.user_id, displayName: s.display_name, avatarConfig: s.avatar_config })),
-      });
+      dispatch(gameStartedAction(p, seq, userId));
     });
-    on(
-      'round_started',
-      (p, seq) =>
-        dispatch({ type: 'round_started', seq, roundNumber: p.round_number, dealerId: p.dealer_id, trumpSuit: p.trump_suit, trumpCard: p.trump_card }),
-      B,
-    );
-    on('hand_dealt', (p, seq) => dispatch({ type: 'hand_dealt', seq, hand: p.hand, roundNumber: p.round_number }));
-    on(
-      'trump_revealed',
-      (p, seq) =>
-        dispatch({
-          type: 'trump_revealed',
-          seq,
-          trumpSuit: p.trump_suit,
-          trumpCard: p.trump_card,
-          trumpSource: p.trump_source,
-          bidTurn: p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
-        }),
-      B,
-    );
-    on('trump_selection_request', (_p, seq) => dispatch({ type: 'trump_selection_request', seq }));
-    on('bid_request', (p, seq) => dispatch({ type: 'bid_request', seq, allowedBids: p.allowed_bids }));
-    on(
-      'bid_placed',
-      (p, seq) =>
-        dispatch({
-          type: 'bid_placed',
-          seq,
-          userId,
-          playerId: p.player_id,
-          bid: p.bid,
-          bidTurn: p.bid_turn === undefined ? undefined : p.bid_turn && { userId: p.bid_turn.player_id, deadline: p.bid_turn.deadline },
-        }),
-      B,
-    );
-    on('all_bids_placed', (p, seq) => dispatch({ type: 'all_bids_placed', seq, bids: p.bids }), B);
-    on('play_request', (p, seq) => dispatch({ type: 'play_request', seq, trickNumber: p.trick_number, legalCards: p.legal_cards }));
-    on(
-      'card_played',
-      (p, seq) =>
-        dispatch({ type: 'card_played', seq, userId, playerId: p.player_id, card: p.card, trickNumber: p.trick_number, currentWinnerId: p.current_winner_id }),
-      B,
-    );
-    on(
-      'trick_complete',
-      (p, seq) => dispatch({ type: 'trick_complete', seq, winnerId: p.winner_id, cards: p.cards_played, trickNumber: p.trick_number }),
-      B,
-    );
-    on(
-      'round_complete',
-      (p, seq) => dispatch({ type: 'round_complete', seq, roundNumber: p.round_number, scores: p.scores_this_round, totals: p.cumulative_scores }),
-      B,
-    );
-    on(
-      'game_over',
-      (p, seq) =>
-        dispatch({
-          type: 'game_over',
-          seq,
-          status: p.status ?? 'complete',
-          finalScores: p.final_scores,
-          winnerIds: p.winner_ids,
-          closesAt: p.closes_at,
-        }),
-      B,
-    );
+    for (const event of Object.keys(PLAY_ACTIONS) as PlayEvent[]) {
+      const toAction = PLAY_ACTIONS[event] as (p: unknown, seq: number, userId: string) => Action;
+      on(event, (p, seq) => dispatch(toAction(p, seq, userId)), BROADCAST_PLAY_EVENTS.has(event));
+    }
     on('player_disconnected', (p, seq) => dispatch({ type: 'player_disconnected', seq, playerId: p.player_id, deadline: p.reconnect_deadline }), B);
     on('player_reconnected', (p, seq) => dispatch({ type: 'player_reconnected', seq, playerId: p.player_id }), B);
     on('user_left', (p, seq) => {
@@ -892,9 +932,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // Also shown in the lobby, where the client goes next (or already is, after a restart).
       if (p.game_id === lastGameIdRef.current) setLobbyNotice(ABANDON_MESSAGES[p.reason] ?? 'The game was stopped.');
     });
-    on('invalid_bid_error', (p, seq) => dispatch({ type: 'error', seq, reason: p.reason, allowedBids: p.allowed_bids }));
-    on('invalid_trump_error', (p, seq) => dispatch({ type: 'error', seq, reason: p.reason }));
-    on('invalid_play_error', (p, seq) => dispatch({ type: 'error', seq, reason: p.reason, legalCards: p.legal_cards }));
     on('session_error', (p, seq) => {
       if (!p.fatal) dispatch({ type: 'error', seq, reason: p.message });
     });
@@ -958,8 +995,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(dismissSummary, HOLD_LIMIT_MS);
     return () => clearTimeout(t);
   }, [holding, dismissSummary]);
+  const roomId = game?.roomId;
   const value: GameValue = {
     game,
+    leave: async () => {
+      if (roomId) await leaveRoom(roomId);
+    },
+    coach: null,
+    isDemo: false,
     lobbyNotice,
     selectTrump: (suit) => {
       dispatch({ type: 'clear_error' });

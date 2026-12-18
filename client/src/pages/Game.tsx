@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
 import { Link, useParams } from 'react-router';
-import { leaveRoom } from '../api/rooms';
 import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
 import { Card, CardBack, SUIT_NAMES, SUIT_SYMBOLS, cardKey, cardLabel } from '../components/Card';
 import { useToast } from '../components/Toast';
@@ -70,6 +69,11 @@ export function GamePage() {
   return <MotionContext.Provider value={!game.restored && !freshSnapshot}>{screen(game, connected)}</MotionContext.Provider>;
 }
 
+/** The game screen for the tutorial demo (demo/DemoPage.tsx), which has no server or snapshots. */
+export function DemoGameScreen({ game }: { game: GameView }) {
+  return <MotionContext.Provider value={true}>{screen(game, true)}</MotionContext.Provider>;
+}
+
 function screen(game: GameView, connected: boolean) {
   if (game.abandoned) return <Abandoned game={game} />;
   if (game.gameOver) return <GameOver game={game} />;
@@ -90,15 +94,19 @@ function screen(game: GameView, connected: boolean) {
   );
 }
 
-/** Leaves the room (POST /rooms/{roomId}/leave). The server then moves the socket to the lobby. */
-function useLeave(roomId: string) {
+/**
+ * Leaves the game: POST /rooms/{roomId}/leave, after which the server moves the socket to the
+ * lobby; in the demo, straight back to the lobby (GameValue.leave).
+ */
+function useLeave() {
+  const { leave: leaveGame } = useGame();
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const leave = async () => {
     setLeaving(true);
     setError(null);
     try {
-      await leaveRoom(roomId);
+      await leaveGame();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not leave the room.');
       setLeaving(false);
@@ -214,7 +222,7 @@ function Board({ game }: { game: GameView }) {
   const { user } = useAuth();
   const [showStands, toggleStands] = useShowStands();
   // Leave game lives in the menu; its error shows under the bar, where it has room to wrap.
-  const leaveState = useLeave(game.roomId);
+  const leaveState = useLeave();
   const { playCard } = useGame();
   const { toast } = useToast();
   const me = user?.id ?? '';
@@ -279,6 +287,7 @@ function Board({ game }: { game: GameView }) {
         {game.timeWarning && <TimeWarning endsAt={game.timeWarning.endsAt} />}
         {stalled && <StalledBanner seat={stalled} me={me} bidDeadline={game.bidTurn?.userId === stalled.userId ? game.bidTurn.deadline : null} />}
         {game.notice && <GameNotice text={game.notice} />}
+        <Coach />
       </div>
 
       <section className={order.length >= 7 ? 'round-table crowded' : 'round-table'} aria-label="Table" ref={tableRef}>
@@ -356,15 +365,16 @@ function GameMenu({
   leaveState: ReturnType<typeof useLeave>;
 }) {
   const [dialog, setDialog] = useState<'watching' | 'rules' | null>(null);
+  const { isDemo } = useGame();
   const button = useRef<HTMLButtonElement>(null);
   const n = game.spectators.length;
   const closeDialog = useCallback(() => {
     setDialog(null);
     button.current?.focus();
   }, []);
-  // A quit: the player cannot come back as a player, so confirm first.
+  // A quit: the player cannot come back as a player, so confirm first. The demo has nothing to lose.
   const onLeave = () => {
-    if (game.isSpectator || window.confirm('Leave this game? You cannot rejoin it as a player (you may watch it as a spectator).')) {
+    if (isDemo || game.isSpectator || window.confirm('Leave this game? You cannot rejoin it as a player (you may watch it as a spectator).')) {
       void leave();
     }
   };
@@ -403,7 +413,7 @@ function GameMenu({
                 close();
                 onLeave();
               }} disabled={leaving}>
-              {game.isSpectator ? 'Stop watching' : 'Leave game'}
+              {isDemo ? 'Exit tutorial' : game.isSpectator ? 'Stop watching' : 'Leave game'}
             </button>
           </>
         )}
@@ -474,6 +484,18 @@ function TimeWarning({ endsAt }: { endsAt: string }) {
     <p className="banner warn" role="status">
       Time limit: this game stops at {at} ({Math.ceil(left / 60)} min left) and will not be scored.
     </p>
+  );
+}
+
+/** The tutorial's coaching for this moment (demo only): a card under the game bar. */
+function Coach() {
+  const { coach } = useGame();
+  if (!coach) return null;
+  return (
+    <section className="coach" aria-live="polite" aria-label="Tutorial">
+      <p className="coach-title">{coach.title}</p>
+      <p className="coach-text">{coach.text}</p>
+    </section>
   );
 }
 
@@ -1294,6 +1316,10 @@ function Scoreboard({ game, turnId }: { game: GameView; turnId: string | null })
 }
 
 /** Every scored round: bid / won and the score change per player, with running totals. */
+/**
+ * Every round's bid/won, score change and running total, per player. With many players it scrolls
+ * sideways: the Round column stays in place, and a shadow at either edge shows there is more.
+ */
 function RoundTable({ game, history }: { game: GameView; history: RoundResult[] }) {
   // A column for everyone who played a round: current seats first, then players who left.
   const seated = new Set(game.seats.map((s) => s.userId));
@@ -1321,10 +1347,16 @@ function RoundTable({ game, history }: { game: GameView; history: RoundResult[] 
                 const p = r.players.find((q) => q.userId === id);
                 return p ? (
                   <td key={id}>
-                    <span className="muted">
-                      {p.bid}/{p.tricksWon}
-                    </span>{' '}
-                    <Delta value={p.delta} /> <strong className="num">{p.total}</strong>
+                    {/* One line on wide screens; on phones the total sits above bid/won and the change. */}
+                    <span className="round-cell">
+                      <span className="round-detail">
+                        <span className="muted">
+                          {p.bid}/{p.tricksWon}
+                        </span>{' '}
+                        <Delta value={p.delta} />
+                      </span>{' '}
+                      <strong className="num">{p.total}</strong>
+                    </span>
                   </td>
                 ) : (
                   <td key={id} className="muted">
@@ -1507,7 +1539,7 @@ function ContinueOrEnd({ game }: { game: GameView }) {
 
 /** game_abandoned: the server stopped the game (time limit). The room closes after the countdown. */
 function Abandoned({ game }: { game: GameView }) {
-  const { leave, leaving, error } = useLeave(game.roomId);
+  const { leave, leaving, error } = useLeave();
   return (
     <main className="page game-over">
       <p className="muted">Game stopped</p>
@@ -1538,7 +1570,8 @@ function GameOver({ game }: { game: GameView }) {
   const enter = useEnter();
   const left = useSecondsLeft(over.closesAt, 30_000);
   // The server then moves this socket to the lobby (lobby_snapshot), which navigates away.
-  const { leave, leaving, error } = useLeave(game.roomId);
+  const { leave, leaving, error } = useLeave();
+  const { isDemo } = useGame();
   const name = (id: string) => game.names[id] ?? 'Someone';
   const avatarOf = (id: string) => game.seats.find((s) => s.userId === id)?.avatarConfig;
   const standings = [...over.finalScores].sort((a, b) => b.score - a.score);
@@ -1583,6 +1616,13 @@ function GameOver({ game }: { game: GameView }) {
           <h2>Round by round</h2>
           <RoundTable game={game} history={game.history} />
         </section>
+      )}
+
+      {isDemo && (
+        <p className="notice">
+          That's the tutorial. Nothing was saved. To play for real, open a room from the lobby and invite two or more
+          friends.
+        </p>
       )}
 
       <div className="game-over-foot">

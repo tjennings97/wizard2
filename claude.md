@@ -145,6 +145,8 @@ Key schema notes:
 
 **Room timeout:** Room auto-closes 10 minutes after creation if game hasn't started.
 
+**Tutorial demo:** "Play the tutorial" in the lobby's account menu opens `/demo`: you and three computer players, 3 fixed deals (`server/src/shared/tutorial.ts`) with coaching above the table, about 2 minutes. It runs entirely in the browser: the client imports the engine, the bot strategy and `games/payloads.ts` from `server/src`, builds the server's events and feeds them to the same reducer as the socket (`PLAY_ACTIONS` in `GameContext`), so the real game board renders it. Nothing is sent to the server or saved; no stats. `server/src/bots/tutorial.test.ts` checks the deals still play out as the coaching says.
+
 **Server restart:** In-progress games are abandoned, not resumed. Before accepting traffic, startup cleanup marks every `in_progress` game `incomplete` (`drop_reason = 'server_restart'`). Clients that reconnect receive `game_abandoned` and return to the lobby. See the Backup & Recovery Runbook.
 
 **GameState checkpointing:** Written to `games.state` after each round ends, as a record for history and bug reports. It is not used to resume a game.
@@ -164,7 +166,7 @@ Key schema notes:
 - `GameContext` — live game state from socket events
 - `AuthContext` — session state
 - `SocketContext` — single Socket.io client instance (created on login, torn down on logout)
-- **Routing:** React Router v7 (import from `react-router`; `react-router-dom` is not used). Routes: `/` (lobby), `/room/:id`, `/game/:id`, `/profile`, `/admin`
+- **Routing:** React Router v7 (import from `react-router`; `react-router-dom` is not used). Routes: `/` (lobby), `/room/:id`, `/game/:id`, `/profile`, `/admin`, `/demo` (tutorial)
 - **Mobile-first:** `min-width` media queries; touch targets ≥ 44×44px; no hover-only affordances; 375px viewport minimum
 - **Game board layout:** Round table on every screen size: players seated around an oval felt (you at the bottom, the rest clockwise in seat order), trump in the middle, each played card in front of its player; hand and actions below the table. Portrait oval on mobile; landscape on wider screens, with the scoreboard beside the table from 1100px
 - **Avatars:** Four config keys (`head`, `skin`, `face`, `hair`) plus an optional `hairColor` (see the Avatar System Specification). Three bundled SVG layer files (`head`, `face`, `hair`) are stacked via `position: absolute` in a circle; `skin` is the head layer's fill colour and `hairColor` the hair layer's, not files. No server-side image processing.
@@ -214,7 +216,7 @@ Local dev: `.env` file (not committed). See `.env.example` for required keys.
 
 ## What's Out of Scope (This Version)
 
-- Bot/AI players (interface stubbed in `BotPlayer`; `game_events` log collects training data)
+- Bot/AI players in real rooms (interface stubbed in `BotPlayer`; `game_events` log collects training data). The rule-based strategy (`server/src/bots/strategy.ts`) exists and drives the tutorial's computer players
 - Wizard Camelot Edition deck (engine selects a `Ruleset` by `deckType`; Camelot ruleset and card types not built)
 - Public registration (invite system only)
 - Full analytics dashboard (metrics collected, display deferred)
