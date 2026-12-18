@@ -1904,9 +1904,59 @@ button.avatar-tile:disabled {
 .score-table.rounds td {
   white-space: nowrap;
 }
+/* Sideways scrolling (the round-by-round table with many players). The first column stays in
+   place, and a shadow at either edge appears while there are columns hidden that way: the two
+   cover gradients scroll with the content and hide the shadows once an end is reached. Set
+   --table-bg to the background the table sits on. */
 .table-scroll {
+  --table-bg: var(--bg-base);
   overflow-x: auto;
   margin-top: 8px;
+  background:
+    linear-gradient(to right, var(--table-bg) 40%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--table-bg) 40%, transparent) right center / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.22), transparent) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.22), transparent) right center / 12px 100% no-repeat scroll;
+}
+.scoreboard .table-scroll {
+  --table-bg: var(--bg-surface);
+}
+.score-table.rounds th[scope='row'],
+.score-table.rounds thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--table-bg);
+  /* A rule on its right edge, so columns scrolled under it stay apart from it. */
+  box-shadow: inset -1px 0 0 var(--border-subtle);
+}
+/* Phones: the running total on top, bid/won and the change small beneath, so four players fit
+   at 375px without scrolling. From 640px, one line: bid/won, change, total. */
+.round-cell {
+  display: inline-flex;
+  flex-direction: column-reverse;
+  align-items: center;
+}
+.round-detail {
+  font-size: 0.8rem;
+}
+.score-table.rounds th,
+.score-table.rounds td {
+  padding-inline: 6px;
+}
+@media (min-width: 640px) {
+  .round-cell {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .round-detail {
+    font-size: inherit;
+  }
+  .score-table.rounds th,
+  .score-table.rounds td {
+    padding-inline: 4px;
+  }
 }
 .delta.pos {
   color: var(--color-success);

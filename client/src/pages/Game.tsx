@@ -1294,6 +1294,10 @@ function Scoreboard({ game, turnId }: { game: GameView; turnId: string | null })
 }
 
 /** Every scored round: bid / won and the score change per player, with running totals. */
+/**
+ * Every round's bid/won, score change and running total, per player. With many players it scrolls
+ * sideways: the Round column stays in place, and a shadow at either edge shows there is more.
+ */
 function RoundTable({ game, history }: { game: GameView; history: RoundResult[] }) {
   // A column for everyone who played a round: current seats first, then players who left.
   const seated = new Set(game.seats.map((s) => s.userId));
@@ -1321,10 +1325,16 @@ function RoundTable({ game, history }: { game: GameView; history: RoundResult[] 
                 const p = r.players.find((q) => q.userId === id);
                 return p ? (
                   <td key={id}>
-                    <span className="muted">
-                      {p.bid}/{p.tricksWon}
-                    </span>{' '}
-                    <Delta value={p.delta} /> <strong className="num">{p.total}</strong>
+                    {/* One line on wide screens; on phones the total sits above bid/won and the change. */}
+                    <span className="round-cell">
+                      <span className="round-detail">
+                        <span className="muted">
+                          {p.bid}/{p.tricksWon}
+                        </span>{' '}
+                        <Delta value={p.delta} />
+                      </span>{' '}
+                      <strong className="num">{p.total}</strong>
+                    </span>
                   </td>
                 ) : (
                   <td key={id} className="muted">
