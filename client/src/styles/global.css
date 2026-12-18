@@ -463,7 +463,8 @@ section + section {
 }
 /* The illuminated capital: a panel's or modal's opening heading starts with a large red letter. */
 .panel > h2:first-child::first-letter,
-.modal > h2:first-child::first-letter {
+.modal > h2:first-child::first-letter,
+.popup-head > h2::first-letter {
   font-family: var(--font-display);
   font-size: 1.45em;
   line-height: 0.8;
@@ -665,9 +666,12 @@ section + section {
 .banners > * {
   margin: 0;
 }
-/* Phones: the profile link is just the avatar (its aria-label names it), so the header stays on
-   one row. From 480px the name shows beside it. */
-.profile-link {
+/* The account menu's button (components/AccountMenu.tsx): on phones just the avatar (its
+   aria-label names it); from 480px the name shows beside it. */
+.account-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   padding-inline: var(--space-2);
 }
 .profile-name {
@@ -679,11 +683,8 @@ section + section {
   white-space: nowrap;
 }
 @media (min-width: 480px) {
-  .profile-link {
-    padding-inline: 20px;
-  }
-  .profile-link .avatar {
-    margin-left: -6px;
+  .account-toggle {
+    padding-inline: var(--space-3);
   }
   .profile-name {
     position: static;
@@ -1214,12 +1215,26 @@ button.avatar-tile:disabled {
   flex-direction: column;
   gap: 8px;
 }
+/* Two halves on one row: round and bids on the left (stacking onto two lines when there is no
+   room), then Spectating and the ⋯ menu kept together at the right. */
 .game-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
+  gap: 12px;
   align-items: center;
   font-size: 0.95rem;
+}
+.game-bar-stats {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.game-bar-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* The round table. Seats and trick cards are placed on an oval by their --x/--y (-1..1, set
@@ -2467,56 +2482,9 @@ button.bid-num.selected:disabled {
   border-color: var(--color-danger-text);
   color: var(--color-danger-text);
 }
-.game-bar .link {
-  margin-left: auto;
-  min-height: 44px;
-}
 
-/* Who is watching (Watching in pages/Game.tsx): a count that opens a list of names under it. */
-.watching {
-  position: relative;
-}
-/* A ghost button: no plaque frame, the normal focus outline. */
-.game-bar .watching-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 44px;
-  padding: 0 var(--space-2);
-  font: inherit;
-}
-.game-bar .watching-toggle[aria-expanded='true'] {
-  color: var(--accent-gold);
-}
-.watching-list {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 30;
-  min-width: 180px;
-  max-width: min(280px, 80vw);
-  margin: 0;
-  padding: var(--space-2);
-  list-style: none;
-  background: var(--bg-elevated);
-  border: 1px solid var(--gold-rule);
-  border-radius: var(--radius-panel);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
-}
-.watching-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.watching-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  overflow-wrap: anywhere;
-}
 /* "Show on table": a switch for the heads around the table (components/Stands.tsx). */
-.watching-list .stands-switch {
+button.stands-switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2990,4 +2958,144 @@ button.panel-toggle:focus-visible {
 }
 .panel-toggle[aria-expanded='false'] .panel-chevron {
   transform: translateY(-50%) rotate(-45deg);
+}
+
+/* Popups opened from a button (components/Dialog.tsx): Rules, and Watching in the game. Above the
+   game's own dialogs, like the bug report. */
+.popup-overlay {
+  z-index: 20;
+}
+.modal.popup {
+  max-width: 560px;
+}
+.popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.popup-head h2 {
+  margin: 0;
+}
+.popup-close {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px 0 0;
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+/* Rules (components/Rules.tsx): a small header button in the lobby and room. */
+.rules-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+}
+.rules-this-game {
+  margin: var(--space-3) 0 0;
+}
+.modal.rules h3 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 1rem;
+  color: var(--accent-gold);
+}
+.modal.rules p,
+.modal.rules ul,
+.modal.rules ol {
+  margin: 0;
+}
+.modal.rules ul,
+.modal.rules ol {
+  padding-left: 1.25em;
+}
+.modal.rules li + li {
+  margin-top: var(--space-1);
+}
+
+/* Watching (WatchingDialog in pages/Game.tsx). */
+.watching-names {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+.watching-names li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.watching-sheet .stands-switch {
+  margin-top: var(--space-3);
+}
+
+/* Menus (components/Menu.tsx): the game's ⋯ and the lobby's account menu. A button that opens a
+   short list under it, right-aligned. */
+.menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+button.menu-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  font: inherit;
+}
+.menu-toggle[aria-expanded='true'] {
+  color: var(--accent-gold);
+}
+.menu-toggle .dots {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: var(--space-1) 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--gold-rule);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+  animation: fade-in var(--duration-fast) var(--ease-decelerate);
+}
+.menu-info {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+.menu-list > button,
+.menu-list > a.button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: 0;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+/* A last item set apart by a rule: Log out; Leave game also in the warning colour. */
+.menu-list > .menu-split,
+.menu-list > .menu-danger {
+  border-top: 1px solid var(--border-subtle);
+}
+.menu-list > .menu-danger {
+  color: var(--color-danger-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-list {
+    animation: none;
+  }
 }

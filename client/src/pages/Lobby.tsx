@@ -1,4 +1,3 @@
-import { Link } from 'react-router';
 import { createRoom, joinRoom } from '../api/rooms';
 import type { MemberRole, RoomSummary } from '../api/types';
 import { useAuth } from '../context/AuthContext';
@@ -7,6 +6,7 @@ import { useRealtime } from '../context/SocketContext';
 import { useAction } from '../hooks/useAction';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { CardBack } from '../components/Card';
+import { AccountMenu } from '../components/AccountMenu';
 
 const STATE_LABELS: Record<RoomSummary['state'], string> = {
   open: 'Open',
@@ -27,7 +27,7 @@ const NOT_JOINABLE: Partial<Record<RoomSummary['state'], string>> = {
  * lobby on the right (~35%), stacked on phones. Both lists update live; new rooms slide in.
  */
 export function LobbyPage() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { rooms, onlineUsers, connected, location, notice, clearNotice } = useRealtime();
   const { busy, error, run } = useAction();
   // Why the last game this client showed was stopped (e.g. a server restart).
@@ -52,19 +52,8 @@ export function LobbyPage() {
         <h1 className="brand">
           Wizard<span className="visually-hidden"> lobby</span>
         </h1>
-        <nav className="bar-actions" aria-label="Account">
-          {user?.role === 'admin' && (
-            <Link to="/admin" className="button ghost">
-              Admin
-            </Link>
-          )}
-          <Link to="/profile" className="button ghost profile-link" aria-label={`Profile: ${user?.displayName ?? ''}`}>
-            <Avatar config={user?.avatarConfig} size={AVATAR_SIZE.header} />
-            <span className="profile-name">{user?.displayName ?? 'Profile'}</span>
-          </Link>
-          <button type="button" className="ghost" onClick={() => void logout()}>
-            Log out
-          </button>
+        <nav aria-label="Account">
+          <AccountMenu />
         </nav>
       </header>
 
