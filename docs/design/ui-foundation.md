@@ -64,6 +64,7 @@ These suit colours are for dark surfaces. Card faces are vellum, so faces use th
 - `--color-danger-text: #ff8a80` — red text on dark surfaces (errors, field errors)
 - `--color-danger-fill: #b3241c` → `--color-danger-fill-hi: #d23a2f` — the Danger button's crimson gradient (white text ≥ 4.8:1)
 - `--color-info: #6fb6ff` — the info toast's accent
+- `--turn: #6fb6ff` (light: azure `#1d4fa8`, 7.0:1 on vellum), with `--turn-glow` / `--turn-glow-dim` — the seat whose turn it is (border, avatar ring and its glow) and the bar on their scoreboard row; azure, so it stands apart from the gold border of your own seat. `--turn-halo` (navy; white in light) outlines the turn seat's border so the half that sits over the azure felt doesn't blend into it
 
 **Border**
 
@@ -134,7 +135,7 @@ Buttons are plaques: cut corners (`clip-path`), labels in Cinzel 700, letter-spa
 - **Secondary** (the default) — a raised plaque (`--bg-elevated`) with a gold double rule (`--gold-rule`), gold text. Use for: Leave Room, Cancel.
 - **Ghost** — no plaque, muted text (`--text-secondary`). Use for: View Scoreboard, toggle spectator.
 - **Danger** — crimson gradient with a gold rule, white text, like a wax seal. Use for: Quit Game, Admin revoke.
-- All buttons: `padding: 10px 20px`, `font-size: 0.875rem`, at least 44×44px. Press sinks the plaque 1px and darkens it, like a stamp; hover brightens gold and crimson plaques rather than swapping their colour, and turns a secondary plaque's fill (centre and frame spacer together, via `--plaque-fill`) to the opaque `--bg-plaque-hover`.
+- All buttons: `padding: 10px 20px`, `font-size: 0.875rem`, at least 44×44px. Press sinks the plaque 1px and darkens it, like a stamp; hover brightens gold and crimson plaques rather than swapping their colour, and turns a secondary plaque's fill (centre and frame spacer together, via `--plaque-fill`) to the opaque `--bg-plaque-hover`. A ghost button's hover fill is `--bg-hover` (`--bg-elevated` on navy; a darker parchment `#e5d9b8` in light, where `--bg-elevated` would barely differ from the page, still 4.5:1 under ink-gold text). Items in a menu (the account menu, the game's ⋯) use `--bg-menu-hover` instead (`#11264f` on navy, `#dccda5` in light), since the menu itself is `--bg-elevated`; Leave game keeps its warning colour while hovered. The lobby's account avatar also gets a 2px gold ring while hovered or while its menu is open, and an open menu's toggle stays gold while hovered.
 - Not plaques: ghost and link buttons, the cards in a hand, avatar tiles and the toast's close button. They drop the cut corners, frame and press-darkening, and show a normal 2px gold focus outline.
 - Disabled state: `opacity: 0.4`, `cursor: not-allowed`. Never remove the button from the DOM — just disable it.
 
@@ -177,7 +178,7 @@ Used in lobby, room player list, and game board seats.
 
 - Circle `40px`, color/image from avatar spec.
 - Username label below in `0.75rem --text-secondary`.
-- Status ring: gold = current turn, green = connected, red = disconnected.
+- Status ring: azure = current turn, green = connected, red = disconnected.
 - Host crown icon overlaid top-right when player is host.
 
 **5. Scoreboard row**
@@ -207,7 +208,7 @@ Key design decisions for each of your 10 flows, based on what matters most per s
 
 **Bidding Phase (Flow 5)** The game board stays visible behind a bidding panel. Show each player's seat and a "?" chip until their bid is locked. The active bidder sees a number picker (0 to N), large and touch-friendly; one tap on a number places the bid (no confirm button), and the picker waits, that number lit, until the server answers. Uneven rule (round 2 onward): grey out the forbidden number, with the reason as visible text under the picker (not a tooltip: phones can't hover). Scoreboard strip visible at top showing round number and bids so far.
 
-**Trick Phase (Flow 6)** This is the core loop — invest design time here. Layout: player hand at the bottom, trick play area (table center), other players' seats around the edges showing card-back stacks (count visible). The active player's turn is announced with a candle-glow pulse on their seat + a gold-leaf "Your turn" pill that glows the same way. Played cards animate to the center table. Invalid play: card snaps back with a brief red flash + toast.
+**Trick Phase (Flow 6)** This is the core loop — invest design time here. Layout: player hand at the bottom, trick play area (table center), other players' seats around the edges showing card-back stacks (count visible). The active player's turn is announced with an azure candle-glow pulse on their seat + a gold-leaf "Your turn" pill that glows gold on the same rhythm. Played cards animate to the center table. Invalid play: card snaps back with a brief red flash + toast.
 
 **Round End / Scoring (Flow 7)** Full-screen modal overlay (not navigation). Shows each player in a results table: bid, won, delta (colored), new cumulative. Animate the delta numbers counting up. "Next Round" happens automatically — show a 3-second countdown so players can read the scores before it clears.
 

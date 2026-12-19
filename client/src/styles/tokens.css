@@ -36,6 +36,11 @@
   /* A secondary plaque on hover: --bg-elevated tinted toward the accent, opaque so the plaque's
      frame and centre stay one colour. */
   --bg-plaque-hover: #384869;
+  /* A ghost button's hover fill (menu toggles, the account avatar, text buttons). */
+  --bg-hover: #1a3570;
+  /* A menu item's hover fill: the menu is --bg-elevated, so --bg-hover would not show there. Dark
+     enough on navy for the red Leave game text (6.5:1). */
+  --bg-menu-hover: #11264f;
   /* Gold rules: panel and modal frames, secondary-button double rule. */
   --gold-rule: #c99a2e;
   /* The illuminated first letter of a panel heading (large text, ≥ 3:1). */
@@ -101,9 +106,16 @@
   /* The faint lozenge pattern behind the signed-out screens. */
   --backdrop-line: rgb(226 181 62 / 0.07);
 
-  /* The current-turn candle glow. */
+  /* The current-turn candle glow (the "Your turn" pill). */
   --candle: rgb(246 200 90 / 0.7);
   --candle-dim: rgb(246 200 90 / 0.3);
+  /* The seat whose turn it is: an azure ring and border with an azure glow, so it stands apart from
+     the gold of your own seat and reads on vellum chips in light mode. */
+  --turn: #6fb6ff;
+  --turn-glow: rgb(111 182 255 / 0.7);
+  --turn-glow-dim: rgb(111 182 255 / 0.3);
+  /* A thin outline around the turn seat's border, so the border stands off the azure felt. */
+  --turn-halo: #0b1a3a;
 
   /* Type */
   /* Cinzel Decorative: the logo, page titles, the win screen. Cinzel: headings, buttons and card
@@ -189,6 +201,8 @@
     --logo-gilt: #8a6416;
     --logo-gilt-lo: #5e450b;
     --bg-plaque-hover: #e7dcc0;
+    --bg-hover: #e5d9b8;
+    --bg-menu-hover: #dccda5;
 
     --suit-spades: #15120c;
     --suit-hearts: #a3201a;
@@ -208,6 +222,10 @@
     --color-danger-glow: rgb(163 32 26 / 0.2);
     --color-warning: #8a5200;
     --color-info: #1b54a8;
+    --turn: #1d4fa8;
+    --turn-glow: rgb(29 79 168 / 0.55);
+    --turn-glow-dim: rgb(29 79 168 / 0.25);
+    --turn-halo: #ffffff;
 
     --border-subtle: #d8cbaa;
     --border-active: #7a5a10;
@@ -243,6 +261,8 @@
   --logo-gilt: #8a6416;
   --logo-gilt-lo: #5e450b;
   --bg-plaque-hover: #e7dcc0;
+  --bg-hover: #e5d9b8;
+  --bg-menu-hover: #dccda5;
 
   --suit-spades: #15120c;
   --suit-hearts: #a3201a;
@@ -262,6 +282,10 @@
   --color-danger-glow: rgb(163 32 26 / 0.2);
   --color-warning: #8a5200;
   --color-info: #1b54a8;
+  --turn: #1d4fa8;
+  --turn-glow: rgb(29 79 168 / 0.55);
+  --turn-glow-dim: rgb(29 79 168 / 0.25);
+  --turn-halo: #ffffff;
 
   --border-subtle: #d8cbaa;
   --border-active: #7a5a10;

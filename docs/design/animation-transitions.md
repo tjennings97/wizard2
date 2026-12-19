@@ -130,14 +130,14 @@ These are ambient or persistent animations tied to game state, not discrete even
 
 ### Active turn indicator
 
-Triggered when `play_request` or `bid_request` arrives for the current player. The seat avatar gets a gold ring that breathes like a candle until the action is taken: it swells with a warm glow (`--candle`), flickers once, and settles, on a 2.4s loop. The "Your turn" pill (gold leaf) glows on the same rhythm (`@keyframes candle`):
+Triggered when `play_request` or `bid_request` arrives for the current player. The seat's border turns azure (`--turn`, outlined by `--turn-halo` so it stands off the felt) and its avatar gets an azure ring that breathes like a candle until the action is taken: it swells with a glow (`--turn-glow`), flickers once, and settles, on a 2.4s loop. Azure keeps the turn apart from the gold border of your own seat and reads on the vellum seat chips in light mode. The "Your turn" pill (gold leaf) glows gold (`--candle`) on the same rhythm (`@keyframes candle`):
 
 ```css
 @keyframes turn-pulse {
-  0%, 100% { transform: scale(1);    opacity: 0.9;  box-shadow: 0 0 6px var(--candle-dim); }
-  40%      {                                         box-shadow: 0 0 16px var(--candle); }
+  0%, 100% { transform: scale(1);    opacity: 0.9;  box-shadow: 0 0 6px var(--turn-glow-dim); }
+  40%      {                                         box-shadow: 0 0 16px var(--turn-glow); }
   50%      { transform: scale(1.12); opacity: 0.35; }
-  55%      {                                         box-shadow: 0 0 9px var(--candle-dim); }
+  55%      {                                         box-shadow: 0 0 9px var(--turn-glow-dim); }
 }
 .seat.turn .seat-avatar::after {
   animation: turn-pulse 2.4s ease-in-out infinite;
