@@ -35,9 +35,9 @@ None.
 
 ## release-2026-12-19: Tutorial, rules and fixes
 
-**Deployed:** 2026-12-19 · commit: the merge of this record's PR · tag `release-2026-12-19`
+**Deployed:** 2026-12-19 · commit `0f93a04` (merge of #51) · tag `release-2026-12-19`
 
-The changes merged in #41–#50 since release-2026-12-12.
+The changes merged in #41–#51 since release-2026-12-12. #51 is docs only: this record and the Postgres memory settings.
 
 **Contents**
 - **Tutorial (#44):** "Play the tutorial" in the lobby's account menu opens `/demo`: you and three computer players, three fixed deals with coaching above the table, about two minutes. It runs entirely in the browser; nothing is sent to the server or saved, and it does not count towards stats.
@@ -47,13 +47,16 @@ The changes merged in #41–#50 since release-2026-12-12.
 - **Profile and admin (#47, #49):** profile and admin sections collapse to their heading (remembered per device); Appearance sits under Avatar; account menu items have icons. In profile History, each opponent's avatar shows their name on hover, tap or focus.
 - **Fixes:** a new round no longer shows the previous round's bids, trump and round number until bidding ends (#45). A tab whose connection the server closed (30 s ping watchdog) now reconnects by itself, 1 s doubling to 30 s, so it is no longer stuck on the game-over screen with "You are not in this room" (#48). The fanned hand no longer paints over the trump sheet from the 10th card on (#42). Admins on the admin panel no longer show as "In the lobby" (#46).
 - **Server and protocol (#46):** one new client→server event, `set_presence` (`visible: boolean`), honoured for admins only; `presence_updated` leaves out admins on the admin panel. No other event changes. The rule-based bot strategy (`server/src/bots/strategy.ts`) is added for the tutorial only; real rooms still have no bots.
-- **Docs:** ui-ux-flows.md (tutorial, rules, menus), ui-foundation.md (round-by-round table), websocket-events.md (`set_presence`, client reconnect after a server-closed socket), getting-started.md.
+- **Docs:** ui-ux-flows.md (tutorial, rules, menus), ui-foundation.md (round-by-round table), websocket-events.md (`set_presence`, client reconnect after a server-closed socket), getting-started.md. Postgres memory settings (#51): deployment-infrastructure.md and backup-recovery.md record `shared_buffers` 32MB and `max_connections` 30 on `wizard-db`, and that a restore into a new Postgres service needs them set again.
 
 **Migrations:** none.
 
 **Deploy notes:**
-- No variables or settings change.
+- No app variables or service settings change.
 - Browsers that loaded the old client before the deploy keep working against the new server (the only protocol change is a new, optional client event) until they reload. A rollback to release-2026-12-12 is safe: no schema or data change, and the old server ignores `set_presence` (admins would show in the lobby again).
+- **Postgres settings (#51):** `shared_buffers` 32MB and `max_connections` 30 were set by hand on `wizard-db` with `ALTER SYSTEM` before this release, not by the deploy; there is nothing to do for them at deploy time. `max_connections` 30 leaves room for the old and new instances' pools (10 each) overlapping during the deploy.
+- Verified after deploy: the active deployment is `0f93a04`, the log shows `server listening`, and signing in and opening a room work.
+- Deployed before this record's #51 update was merged, so the deployed `master` carried the entry for #41–#50 only; the code is the same.
 - Before release: typecheck, server unit (381) and integration (154) tests, the API suite (283) and the build passed on `master` at `4664d05`.
 
 ## release-2026-12-12: Player feedback
