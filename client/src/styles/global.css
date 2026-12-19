@@ -2944,10 +2944,81 @@ button.info-tip:focus-visible > span {
   font-variant-numeric: tabular-nums;
 }
 .history-opponents {
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
+  margin: var(--space-1) 0 0 -6px;
+  padding: 0;
+}
+/* Each opponent's avatar is a 44px target; hover (where there is hover), focus or a tap shows
+ * their name in a tag above it, like a spectator's head in the stands (.stand-name). */
+button.history-opponent {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  cursor: pointer;
+}
+button.history-opponent:active:not(:disabled) {
+  transform: none;
+  filter: none;
+}
+button.history-opponent:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-gold);
+  outline-offset: -4px;
+}
+.opponent-name {
+  position: absolute;
+  bottom: calc(100% - 2px);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  max-width: 140px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--gold-rule);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-badge);
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+/* The first avatar sits at the row's left edge: its tag starts there rather than centring off it. */
+.history-opponents > li:first-child .opponent-name {
+  left: 0;
+  transform: none;
+}
+button.history-opponent.show-name .opponent-name,
+button.history-opponent:focus-visible .opponent-name {
+  opacity: 1;
+}
+@media (hover: hover) {
+  button.history-opponent:hover .opponent-name {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opponent-name {
+    transition: none;
+  }
 }
 .badge.win {
   border-color: var(--accent-gold);

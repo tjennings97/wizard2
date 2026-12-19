@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { HistoryOpponent } from '../../../server/src/shared/stats';
 import { fetchMyHistory, fetchMyMetrics, type GameResultEntry, type PlayerMetrics } from '../api/stats';
 import { AVATAR_SIZE, Avatar } from './Avatar';
 import { CollapsiblePanel } from './CollapsiblePanel';
@@ -13,6 +14,8 @@ import { useAction } from '../hooks/useAction';
  */
 
 const HISTORY_PAGE = 20;
+/** An opponent's name shown by a tap hides itself after this long (as in the stands). */
+const NAME_MS = 3000;
 /** One id for the Stats panel in every state (loading, empty, loaded), so it stays as the player left it. */
 const STATS_PANEL = 'profile-stats';
 const NONE = '—';
@@ -254,7 +257,6 @@ function HistoryRow({ game: g }: { game: GameResultEntry }) {
       ? `${ordinal(g.placement)} of ${g.placementOf}`
       : endedText(g);
   const played = new Date(g.playedAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
-  const names = g.opponents.map((o) => o.displayName).join(', ');
   const { exact, overbid, underbid } = g.bidRecord;
 
   return (
@@ -276,14 +278,53 @@ function HistoryRow({ game: g }: { game: GameResultEntry }) {
       <p className="history-bids">
         {exact} exact · {overbid} overbid · {underbid} underbid
       </p>
-      {g.opponents.length > 0 && (
-        <div className="history-opponents">
-          <span className="visually-hidden">Opponents: {names}</span>
-          {g.opponents.map((o) => (
-            <Avatar key={o.userId} config={o.avatarConfig} size={AVATAR_SIZE.scoreboard} />
-          ))}
-        </div>
-      )}
+      {g.opponents.length > 0 && <Opponents opponents={g.opponents} />}
     </li>
+  );
+}
+
+/**
+ * The row's opponents as avatars. Hovering one (with a mouse), tapping it or focusing it shows the
+ * opponent's name in a small tag above it, like a spectator's head in the stands; a tapped name
+ * hides after 3 seconds, on a second tap or on a tap anywhere else.
+ */
+function Opponents({ opponents }: { opponents: HistoryOpponent[] }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    if (!shown) return;
+    const hide = () => setShown(null);
+    const timer = setTimeout(hide, NAME_MS);
+    const away = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target.closest('[data-opponent]') : null;
+      if (!target || !list.current?.contains(target) || target.getAttribute('data-opponent') !== shown) hide();
+    };
+    document.addEventListener('pointerdown', away);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointerdown', away);
+    };
+  }, [shown]);
+
+  return (
+    <ul className="history-opponents" aria-label="Opponents" ref={list}>
+      {opponents.map((o) => (
+        <li key={o.userId}>
+          <button
+            type="button"
+            className={shown === o.userId ? 'history-opponent show-name' : 'history-opponent'}
+            data-opponent={o.userId}
+            aria-label={o.displayName}
+            onClick={() => setShown((was) => (was === o.userId ? null : o.userId))}
+          >
+            <Avatar config={o.avatarConfig} size={AVATAR_SIZE.scoreboard} />
+            <span className="opponent-name" aria-hidden="true">
+              {o.displayName}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
