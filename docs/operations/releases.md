@@ -35,7 +35,7 @@ None.
 
 ## release-2026-12-19: Tutorial, rules and fixes
 
-**Deployed:** 2026-12-19 · commit: the merge of the PR that completes this record (after #51) · tag `release-2026-12-19`
+**Deployed:** 2026-12-19 · commit `0f93a04` (merge of #51) · tag `release-2026-12-19`
 
 The changes merged in #41–#51 since release-2026-12-12. #51 is docs only: this record and the Postgres memory settings.
 
@@ -55,6 +55,7 @@ The changes merged in #41–#51 since release-2026-12-12. #51 is docs only: this
 - No app variables or service settings change.
 - Browsers that loaded the old client before the deploy keep working against the new server (the only protocol change is a new, optional client event) until they reload. A rollback to release-2026-12-12 is safe: no schema or data change, and the old server ignores `set_presence` (admins would show in the lobby again).
 - **Postgres settings (#51):** `shared_buffers` 32MB and `max_connections` 30 were set by hand on `wizard-db` with `ALTER SYSTEM` before this release, not by the deploy; there is nothing to do for them at deploy time. `max_connections` 30 leaves room for the old and new instances' pools (10 each) overlapping during the deploy.
+- Deployed before this record's #51 update was merged, so the deployed `master` carried the entry for #41–#50 only; the code is the same.
 - Before release: typecheck, server unit (381) and integration (154) tests, the API suite (283) and the build passed on `master` at `4664d05`.
 
 ## release-2026-12-12: Player feedback
