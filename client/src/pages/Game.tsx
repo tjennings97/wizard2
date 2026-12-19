@@ -75,8 +75,19 @@ export function DemoGameScreen({ game }: { game: GameView }) {
 }
 
 function screen(game: GameView, connected: boolean) {
-  if (game.abandoned) return <Abandoned game={game} />;
-  if (game.gameOver) return <GameOver game={game} />;
+  if (game.abandoned || game.gameOver) {
+    // The way back to the lobby comes from the server, so say when we cannot hear it.
+    return (
+      <>
+        {!connected && (
+          <p className="banner warn" role="status">
+            Connection lost. Reconnecting…
+          </p>
+        )}
+        {game.abandoned ? <Abandoned game={game} /> : <GameOver game={game} />}
+      </>
+    );
+  }
   return (
     <>
       {!connected && (
