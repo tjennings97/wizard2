@@ -41,6 +41,14 @@ export interface SocketData {
    * client that never pings relies on Socket.io's own heartbeat.
    */
   pingWatchdog: NodeJS.Timeout | null;
+  /**
+   * The client asked (`set_presence`) to leave this socket out of lobby presence: it shows the
+   * admin panel. Can arrive before the socket is authenticated; it takes effect only for an admin
+   * (see hiddenFromLobby). The socket stays in the lobby channel and still gets its events.
+   */
+  hidden: boolean;
+  /** The user's role was admin when the socket authenticated. */
+  isAdmin: boolean;
 }
 
 /** Client→server events carry the same envelope; only `payload` is read. */
@@ -63,6 +71,9 @@ export const roomChannel = (roomId: string) => `room:${roomId}`;
 export const userChannel = (userId: string) => `user:${userId}`;
 /** Every socket authenticated with one session, so an ended session can disconnect them all. */
 export const sessionChannel = (sessionId: string) => `session:${sessionId}`;
+
+/** Only an admin on the admin panel is left out of lobby presence. */
+const hiddenFromLobby = (s: AppSocket) => s.data.hidden && s.data.isAdmin;
 
 function counts(room: RoomView) {
   return { player_count: room.playerCount, spectator_count: room.spectatorCount };
@@ -114,7 +125,7 @@ export class Realtime implements RoomNotifier, PresenceSource, GameNotifier {
 
   lobbyUsers(): UserSummary[] {
     const byId = new Map<string, UserSummary>();
-    for (const s of this.socketsIn(LOBBY)) byId.set(s.data.userId, s.data.user);
+    for (const s of this.socketsIn(LOBBY)) if (!hiddenFromLobby(s)) byId.set(s.data.userId, s.data.user);
     return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 
@@ -130,8 +141,9 @@ export class Realtime implements RoomNotifier, PresenceSource, GameNotifier {
     return n;
   }
 
+  /** Whether the user shows in lobby presence: they have a socket in the lobby that is not hidden. */
   isInLobby(userId: string): boolean {
-    return this.socketsIn(LOBBY).some((s) => s.data.userId === userId);
+    return this.socketsIn(LOBBY).some((s) => s.data.userId === userId && !hiddenFromLobby(s));
   }
 
   broadcastPresence(): void {

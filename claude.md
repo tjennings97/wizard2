@@ -82,7 +82,7 @@ Key endpoints:
 
 Event names and payloads are defined in the WebSocket Event Taxonomy ([docs/api/websocket-events.md](docs/api/websocket-events.md)), which is authoritative for event names. All names are `snake_case`.
 
-**Client → server:** `join_game` (also used to reconnect, with `last_seq_seen`), `leave_game`, `send_chat_message`, `select_trump`, `place_bid`, `play_card`, `choose_continue_or_end`, `sync_request`, `ping`
+**Client → server:** `join_game` (also used to reconnect, with `last_seq_seen`), `leave_game`, `send_chat_message`, `select_trump`, `place_bid`, `play_card`, `choose_continue_or_end`, `set_presence` (hide from lobby presence on the admin panel), `sync_request`, `ping`
 
 **Lobby:** `lobby_snapshot`, `rooms_updated`, `presence_updated`
 

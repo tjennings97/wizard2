@@ -23,6 +23,7 @@ import {
 import type { User } from '../api/types';
 import { Field } from '../components/Field';
 import { useAuth } from '../context/AuthContext';
+import { useRealtime } from '../context/SocketContext';
 import { useAction } from '../hooks/useAction';
 
 /**
@@ -33,6 +34,7 @@ import { useAction } from '../hooks/useAction';
  */
 export function AdminPage() {
   const { user } = useAuth();
+  useHiddenFromLobby(user?.role === 'admin');
   if (user?.role !== 'admin') return <p className="page">Not found</p>;
   return (
     <main className="page">
@@ -47,6 +49,23 @@ export function AdminPage() {
       <BugReportsSection />
     </main>
   );
+}
+
+/**
+ * While this page is open the admin is not in the lobby, so leave them out of lobby presence
+ * (`set_presence`). Sent again after a reconnect: a new socket starts visible.
+ */
+function useHiddenFromLobby(isAdmin: boolean) {
+  const { socket, connected } = useRealtime();
+  useEffect(() => {
+    if (!isAdmin || !socket || !connected) return;
+    const setPresence = (visible: boolean) =>
+      socket.emit('set_presence', { event: 'set_presence', seq: 0, timestamp: new Date().toISOString(), payload: { visible } });
+    setPresence(false);
+    return () => {
+      if (socket.connected) setPresence(true);
+    };
+  }, [isAdmin, socket, connected]);
 }
 
 /**
