@@ -1315,7 +1315,6 @@ function Scoreboard({ game, turnId }: { game: GameView; turnId: string | null })
   );
 }
 
-/** Every scored round: bid / won and the score change per player, with running totals. */
 /**
  * Every round's bid/won, score change and running total, per player. With many players it scrolls
  * sideways: the Round column stays in place, and a shadow at either edge shows there is more.

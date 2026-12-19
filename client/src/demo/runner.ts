@@ -247,6 +247,9 @@ export class TutorialRunner {
   private play(id: string, card: CardData): void {
     const game = this.game;
     const played = game.playCard(id, card);
+    // This turn is over, even if no next turn starts here (the round or game ended, or a computer
+    // dealer is about to declare trump): a timer set for it must do nothing.
+    this.turn++;
     const round = game.currentRound!;
     const trick = round.tricks[played.trickNumber - 1];
     if (id === this.me.id) this.yourPlays++;
@@ -284,10 +287,13 @@ export class TutorialRunner {
       return;
     }
     const result = game.endGame();
-    const closesAt = serverNow() + DEMO_COUNTDOWN_MS;
     // The score tip stays up during the last round's summary; the game-over screen has no coach.
-    this.send('game_over', gameOverPayload(game, result, new Date(closesAt), DEMO_COUNTDOWN_MS));
-    this.hooks.finished(closesAt);
+    // The countdown back to the lobby starts once that summary closes, so it shows in full.
+    this.later(0, () => {
+      const closesAt = serverNow() + DEMO_COUNTDOWN_MS;
+      this.send('game_over', gameOverPayload(game, result, new Date(closesAt), DEMO_COUNTDOWN_MS));
+      this.hooks.finished(closesAt);
+    });
   }
 
   // --- Coaching ----------------------------------------------------------

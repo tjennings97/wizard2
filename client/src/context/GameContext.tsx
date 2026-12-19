@@ -230,6 +230,9 @@ const INCREMENTAL = new Set<Action['type']>([
   'spectator_joined',
 ]);
 
+/** Events sent to this player alone (and errors): they carry the game's seq but are not part of its sequence. */
+const UNICAST = new Set<Action['type']>(['hand_dealt', 'trump_selection_request', 'bid_request', 'play_request', 'error']);
+
 export const sameCard = (a: Card, b: Card) => a.type === b.type && a.suit === b.suit && a.rank === b.rank;
 
 function historyFromView(view: GameStateView): RoundResult[] {
@@ -440,7 +443,11 @@ export function reducer(state: State, action: Action): State {
   // An older request (replayed) is stale; the one following a snapshot carries the snapshot's seq.
   if (action.type === 'continue_or_end_request' && action.seq < state.seq) return state;
 
-  const next = { ...state, seq: Math.max(state.seq, action.seq), restored: state.restored && !INCREMENTAL.has(action.type) };
+  // Only broadcasts advance seq. A unicast carries the game's seq as it stood when sent, which may
+  // be past broadcasts still held for the round's end (an error reply is applied during the hold):
+  // counting it would make those broadcasts look already applied, and the next round would never open.
+  const seq = UNICAST.has(action.type) ? state.seq : Math.max(state.seq, action.seq);
+  const next = { ...state, seq, restored: state.restored && !INCREMENTAL.has(action.type) };
   switch (action.type) {
     case 'round_started':
       return {
@@ -772,7 +779,7 @@ type PlayEvent =
 
 /**
  * The reducer action for each game-play event, as a pure function of its payload. Shared by the
- * socket (GameProvider) and the tutorial demo (demo/DemoGame.tsx), which builds the same payloads
+ * socket (GameProvider) and the tutorial demo (demo/runner.ts), which builds the same payloads
  * in the browser, so both drive the board the same way. `userId` is the viewer.
  */
 export const PLAY_ACTIONS: { [E in PlayEvent]: (p: Payloads[E], seq: number, userId: string) => Action } = {
