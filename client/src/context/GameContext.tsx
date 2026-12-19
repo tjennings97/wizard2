@@ -12,6 +12,7 @@ import type {
   Suit,
   TrumpSource,
 } from '../api/types';
+import { ApiRequestError } from '../api/http';
 import { leaveRoom } from '../api/rooms';
 import type { Envelope } from '../socket/client';
 import { noteServerTime } from '../socket/serverClock';
@@ -1006,7 +1007,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const value: GameValue = {
     game,
     leave: async () => {
-      if (roomId) await leaveRoom(roomId);
+      if (!roomId) return;
+      try {
+        await leaveRoom(roomId);
+      } catch (err) {
+        // 404: we are not in the room any more. It closed while this socket was not listening (it
+        // was cut off), so the lobby_snapshot that would have taken us back never came. A fresh
+        // connection is placed where we are, the lobby, which resets the game and navigates.
+        if (!(err instanceof ApiRequestError && err.status === 404) || !socket) throw err;
+        socket.disconnect().connect();
+      }
     },
     coach: null,
     isDemo: false,

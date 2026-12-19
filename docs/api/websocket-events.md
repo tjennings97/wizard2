@@ -242,7 +242,7 @@ Spectator joins and leaves are broadcast to the room like players': `user_joined
 
 | Condition | Timeout | Server Action |
 | --- | --- | --- |
-| No `ping` from client | 30 s | Treated as a disconnect: `player_disconnected`, then the 2-minute reconnection window |
+| No `ping` from client | 30 s | Treated as a disconnect: `player_disconnected`, then the 2-minute reconnection window. Socket.io does not reconnect a socket the server closed, so the client reconnects it itself (1 s, doubling to 30 s) unless a fatal `session_error` came first; on connect the server places it where the user is now (game, room or lobby) |
 | Disconnected player does not rejoin | 2 min after `player_disconnected` | `user_left` (timeout), then the player-drop rules |
 | A player does not bid | 2 min after their bidding turn starts (`bid_turn.deadline`) | The server bids for them: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). Runs whether or not they are connected, separately from the reconnection window; a re-deal starts a fresh turn. The first bidder of a round that follows a scored round gets 5 s more (the client's end-of-round pause, `ROUND_END_HOLD_MS`). A `place_bid` from that player arriving within 10 s after the bid placed for them is dropped without `invalid_bid_error`. Deadlines are server instants: clients count down by the server's clock, estimated from each envelope's `timestamp` |
 | The last two players do not both answer `continue_or_end_request` | 60 s after it | Treated as end: `game_over` (`status: "incomplete"`) |

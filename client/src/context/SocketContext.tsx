@@ -115,6 +115,12 @@ interface SocketValue extends RealtimeState {
 
 const SocketContext = createContext<SocketValue | null>(null);
 
+/** Reconnecting after the server closed the socket: first wait, doubling up to the cap. */
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 30_000;
+/** A connection that lasted this long was healthy: the next retry starts from the minimum again. */
+const RETRY_RESET_AFTER_MS = 60_000;
+
 type Payloads = {
   lobby_snapshot: { rooms: RoomSummary[]; online_users: UserSummary[] };
   rooms_updated: { rooms: RoomSummary[] };
@@ -152,8 +158,29 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       s.on(event as string, (envelope: Envelope<Payloads[E]>) => handler(envelope.payload));
     };
 
-    s.on('connect', () => setConnected(true));
-    s.on('disconnect', () => setConnected(false));
+    // Socket.io reconnects by itself after a network drop, but not when the server closed the
+    // socket (the 30 s ping watchdog, a failed connect). Reconnect then too, so the server places
+    // us where we are now: without it a tab whose game ended meanwhile never hears room_closed
+    // and sits on the results. A fatal session_error disconnects from our side first, so an ended
+    // session is never retried. Backs off while each connection is closed again quickly.
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let retryMs = RETRY_MIN_MS;
+    let connectedAt = 0;
+    s.on('connect', () => {
+      connectedAt = Date.now();
+      setConnected(true);
+    });
+    s.on('disconnect', (reason) => {
+      setConnected(false);
+      if (reason !== 'io server disconnect') return;
+      if (Date.now() - connectedAt >= RETRY_RESET_AFTER_MS) retryMs = RETRY_MIN_MS;
+      if (retry) clearTimeout(retry);
+      retry = setTimeout(() => {
+        retry = null;
+        s.connect();
+      }, retryMs);
+      retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+    });
 
     on('lobby_snapshot', (p) => dispatch({ type: 'lobby_snapshot', rooms: p.rooms, onlineUsers: p.online_users }));
     on('rooms_updated', (p) => dispatch({ type: 'rooms_updated', rooms: p.rooms }));
@@ -176,6 +203,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
     setSocket(s);
     return () => {
+      if (retry) clearTimeout(retry);
       s.removeAllListeners();
       s.disconnect();
       setSocket(null);
