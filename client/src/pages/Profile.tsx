@@ -4,6 +4,7 @@ import type { AvatarConfig } from '../api/types';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { DEFAULT_HAIR_COLOR } from '../../../server/src/shared/avatar';
+import { CollapsiblePanel } from '../components/CollapsiblePanel';
 import { Field } from '../components/Field';
 import { PlayerStats } from '../components/PlayerStats';
 import { useAuth } from '../context/AuthContext';
@@ -11,9 +12,9 @@ import { errorsOf, secretError, useSubmit } from '../hooks/useSubmit';
 import { type ThemePreference, themeChoiceAvailable, useThemePreference } from '../theme';
 
 /**
- * /profile: the player's stats and game history (components/PlayerStats.tsx), then avatar, display
- * name, password and recovery passphrase (PATCH /users/me), and the light/dark theme for this
- * device. Changing a secret signs out every other device; this one keeps going on a new session.
+ * /profile: the player's stats and game history (components/PlayerStats.tsx), then avatar, the
+ * light/dark theme for this device, display name, password and recovery passphrase
+ * (PATCH /users/me). Changing a secret signs out every other device; this one keeps going on a new session.
  */
 export function ProfilePage() {
   const { user } = useAuth();
@@ -32,10 +33,10 @@ export function ProfilePage() {
       </dl>
       <PlayerStats />
       <AvatarForm current={user.avatarConfig} />
+      {themeChoiceAvailable() && <AppearanceForm />}
       <DisplayNameForm current={user.displayName} />
       <PasswordForm />
       <PassphraseForm />
-      {themeChoiceAvailable() && <AppearanceForm />}
     </main>
   );
 }
@@ -53,8 +54,7 @@ const THEMES: { value: ThemePreference; label: string }[] = [
 function AppearanceForm() {
   const [theme, setTheme] = useThemePreference();
   return (
-    <section className="panel">
-      <h2>Appearance</h2>
+    <CollapsiblePanel storageId="profile-appearance" title="Appearance">
       <fieldset className="toggle">
         <legend>Theme</legend>
         {THEMES.map(({ value, label }) => (
@@ -74,7 +74,7 @@ function AppearanceForm() {
           ? "Device: follows your phone or computer's light or dark setting."
           : 'Saved on this device only. Other devices keep their own setting.'}
       </p>
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -110,8 +110,7 @@ function AvatarForm({ current }: { current: AvatarConfig }) {
   const [saved, setSaved] = useState<string | null>(null);
 
   return (
-    <section className="panel">
-      <h2>Avatar</h2>
+    <CollapsiblePanel storageId="profile-avatar" title="Avatar">
       {editing ? (
         <AvatarEditor
           current={current}
@@ -136,7 +135,7 @@ function AvatarForm({ current }: { current: AvatarConfig }) {
           </button>
         </div>
       )}
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -184,8 +183,7 @@ function DisplayNameForm({ current }: { current: string }) {
   );
 
   return (
-    <section className="panel">
-      <h2>Display name</h2>
+    <CollapsiblePanel storageId="profile-display-name" title="Display name">
       <form onSubmit={onSubmit} className="stack" noValidate>
         <Field
           label="Display name"
@@ -206,7 +204,7 @@ function DisplayNameForm({ current }: { current: string }) {
           {busy ? 'Saving…' : 'Save display name'}
         </button>
       </form>
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -236,8 +234,7 @@ function PasswordForm() {
   );
 
   return (
-    <section className="panel">
-      <h2>Password</h2>
+    <CollapsiblePanel storageId="profile-password" title="Password">
       <form onSubmit={onSubmit} className="stack" noValidate>
         <Field
           label="Current password"
@@ -273,7 +270,7 @@ function PasswordForm() {
           {busy ? 'Saving…' : 'Change password'}
         </button>
       </form>
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -302,8 +299,7 @@ function PassphraseForm() {
   );
 
   return (
-    <section className="panel">
-      <h2>Recovery passphrase</h2>
+    <CollapsiblePanel storageId="profile-recovery-passphrase" title="Recovery passphrase">
       <p className="muted">Used to reset your password if you forget it. There is no email reset.</p>
       <form onSubmit={onSubmit} className="stack" noValidate>
         <Field
@@ -340,6 +336,6 @@ function PassphraseForm() {
           {busy ? 'Saving…' : 'Change recovery passphrase'}
         </button>
       </form>
-    </section>
+    </CollapsiblePanel>
   );
 }
