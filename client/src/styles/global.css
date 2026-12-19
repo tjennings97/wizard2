@@ -2986,6 +2986,9 @@ button.panel-toggle::first-letter {
   line-height: 0.8;
   color: var(--drop-cap);
 }
+button.panel-toggle[aria-disabled='true'] {
+  cursor: default;
+}
 button.panel-toggle:active:not(:disabled) {
   transform: none;
   filter: none;

@@ -21,6 +21,7 @@ import {
   type UserPage,
 } from '../api/admin';
 import type { User } from '../api/types';
+import { CollapsiblePanel } from '../components/CollapsiblePanel';
 import { Field } from '../components/Field';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/SocketContext';
@@ -218,8 +219,7 @@ function InvitesSection() {
   };
 
   return (
-    <section className="panel">
-      <h2>Invites</h2>
+    <CollapsiblePanel storageId="admin-invites" title="Invites" keepOpen={created !== null}>
       <form onSubmit={onCreate} className="stack" noValidate>
         <Field
           label="Recipient (optional)"
@@ -293,7 +293,7 @@ function InvitesSection() {
           </tbody>
         </table>
       )}
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -342,8 +342,7 @@ function UsersSection({ me }: { me: User }) {
   const pages = users ? Math.max(1, Math.ceil(users.total / users.limit)) : 1;
 
   return (
-    <section className="panel">
-      <h2>Users</h2>
+    <CollapsiblePanel storageId="admin-users" title="Users" keepOpen={reset !== null}>
       {reset && (
         <OneTimeSecret
           title={`Temporary credentials for ${reset.user.displayName} (${reset.user.username}).`}
@@ -426,7 +425,7 @@ function UsersSection({ me }: { me: User }) {
           )}
         </>
       )}
-    </section>
+    </CollapsiblePanel>
   );
 }
 
@@ -470,8 +469,7 @@ function BugReportsSection() {
     });
 
   return (
-    <section className="panel">
-      <h2>Bug reports</h2>
+    <CollapsiblePanel storageId="admin-bug-reports" title="Bug reports">
       <label>
         Show
         <select
@@ -531,7 +529,7 @@ function BugReportsSection() {
           )}
         </>
       )}
-    </section>
+    </CollapsiblePanel>
   );
 }
 
