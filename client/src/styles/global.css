@@ -261,7 +261,7 @@ a.button.ghost {
   }
   button.ghost:hover:not(:disabled),
   a.button.ghost:hover {
-    background: var(--bg-elevated);
+    background: var(--bg-hover);
     color: var(--text-primary);
   }
   button.link:hover:not(:disabled) {
@@ -1314,11 +1314,15 @@ button.avatar-tile:disabled {
 .seat.you {
   border-color: var(--accent-gold);
 }
+/* The halo keeps the half of the border that sits over the azure felt from blending into it. */
 .seat.turn {
-  border-color: var(--accent-gold);
+  border-color: var(--turn);
+  box-shadow:
+    0 0 0 2px var(--turn-halo),
+    0 2px 6px rgb(0 0 0 / 0.25);
 }
 .seat.turn .avatar {
-  box-shadow: 0 0 0 2px var(--accent-gold);
+  box-shadow: 0 0 0 2px var(--turn);
 }
 /* A ring in the turn colour that swells and fades around the avatar. */
 .seat.turn .seat-avatar::after {
@@ -1326,23 +1330,23 @@ button.avatar-tile:disabled {
   position: absolute;
   inset: -2px;
   border-radius: 50%;
-  border: 3px solid var(--accent-gold);
+  border: 3px solid var(--turn);
   pointer-events: none;
   animation: turn-pulse 2.4s ease-in-out infinite;
 }
-/* A candle: the ring swells with a warm glow that flickers once before settling. */
+/* A candle: the ring swells with a glow that flickers once before settling. */
 @keyframes turn-pulse {
   0%,
   100% {
     transform: scale(1);
     opacity: 0.9;
-    box-shadow: 0 0 6px var(--candle-dim);
+    box-shadow: 0 0 6px var(--turn-glow-dim);
   }
   40% {
-    box-shadow: 0 0 16px var(--candle);
+    box-shadow: 0 0 16px var(--turn-glow);
   }
   55% {
-    box-shadow: 0 0 9px var(--candle-dim);
+    box-shadow: 0 0 9px var(--turn-glow-dim);
   }
   50% {
     transform: scale(1.12);
@@ -1895,7 +1899,7 @@ button.avatar-tile:disabled {
   font-weight: 600;
 }
 .score-table tr.turn th[scope='row'] {
-  box-shadow: inset 3px 0 0 var(--accent-gold);
+  box-shadow: inset 3px 0 0 var(--turn);
   padding-left: 8px;
 }
 .score-table .num {
@@ -3167,8 +3171,22 @@ button.menu-toggle {
   padding: 0 var(--space-2);
   font: inherit;
 }
-.menu-toggle[aria-expanded='true'] {
+/* Open: gold, even while hovered (outranks the ghost hover colour). */
+button.ghost.menu-toggle[aria-expanded='true'] {
   color: var(--accent-gold);
+}
+/* The account avatar gets a gold ring when hovered or open, so it shows on parchment, where the
+   hover fill alone is faint and the name is hidden on phones. */
+.account-toggle .avatar {
+  transition: box-shadow var(--duration-fast) var(--ease-standard);
+}
+.account-toggle[aria-expanded='true'] .avatar {
+  box-shadow: 0 0 0 2px var(--accent-gold);
+}
+@media (hover: hover) {
+  .account-toggle:hover .avatar {
+    box-shadow: 0 0 0 2px var(--accent-gold);
+  }
 }
 .menu-toggle .dots {
   font-size: 1.6rem;
@@ -3217,6 +3235,16 @@ button.menu-toggle {
 }
 .menu-list > .menu-danger {
   color: var(--color-danger-text);
+}
+/* Hover: a fill that shows on the menu's --bg-elevated, and Leave game keeps its warning colour. */
+@media (hover: hover) {
+  .menu-list > button:hover:not(:disabled),
+  .menu-list > a.button:hover {
+    background: var(--bg-menu-hover);
+  }
+  .menu-list > .menu-danger:hover:not(:disabled) {
+    color: var(--color-danger-text);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .menu-list {
