@@ -60,6 +60,22 @@ One Railway project contains the production environment, which provisions two se
 | Healthcheck path | `/health` | Railway makes the new deployment live only after this returns 2xx. It is checked at deploy time only, not monitored afterwards |
 | Variable `RAILPACK_NODE_VERSION` | `20` | Runs production on the Node major that `.nvmrc` and CI use. Without it Railpack resolves `engines.node` (`>=20`) itself |
 
+**Postgres settings (`wizard-db`).** Two server settings are lowered from Postgres's defaults to keep the database's memory down (set 2026-12-19). The database is small (56 MB then, 47 MB of it `game_events`), and the default 128 MB cache let Postgres keep all of it in memory and never release it.
+
+| Setting | Value | Default | Why |
+| --- | --- | --- | --- |
+| `shared_buffers` | `32MB` | `128MB` | The data in regular use (live games, sessions, users) is a few MB; old `game_events` rows are rarely read |
+| `max_connections` | `30` | `100` | The app's pool holds at most 10; during a deploy the old and new instances can overlap (20), plus a console session |
+
+They are server configuration, not schema, so they are not in a migration: `ALTER SYSTEM` cannot run inside the transaction Knex wraps each migration in, and both settings only take effect when Postgres restarts. They are set by hand in `psql` (`wizard-db` → Console, then `psql`), and saved in the database's data directory, so they survive restarts and redeploys of `wizard-db`:
+
+```sql
+ALTER SYSTEM SET shared_buffers = '32MB';
+ALTER SYSTEM SET max_connections = 30;
+```
+
+Then restart `wizard-db` when no game is in progress (the app's queries fail for those few seconds). Check with `SHOW shared_buffers;` and `SHOW max_connections;`. A `pg_dump` does not carry them: a new Postgres service (a restore into a fresh database) starts at the defaults and needs them set again. If `game_events` grows into the hundreds of MB, revisit `shared_buffers` and whether old events should stay in the live database.
+
 **HTTP to HTTPS.** TLS ends at Railway's edge, which itself answers plain-HTTP requests with `301` to the `https://` URL (observed at launch, 2026-12-01: the response carries none of the app's headers, so it never reaches the app). As a backstop, the app also redirects any request that reaches it with `X-Forwarded-Proto: http` to the same path on `APP_ORIGIN` (`308`, `httpsRedirect` in `server/src/http/security.ts`), and HSTS (production only) keeps browsers on HTTPS after the first visit. Requests without that header, such as Railway's healthcheck, pass through.
 
 ## Deploy Pipeline
@@ -253,6 +269,7 @@ How production was first set up (2026-12-01), in order. Railway renames parts of
 1. On railway.com: **New Project** → **Deploy PostgreSQL**. The account must be on the Hobby plan or higher.
 2. Open the Postgres service → **Settings** → rename it to `wizard-db`. The name matters: the app's `DATABASE_URL` references it.
 3. No tables or database need creating by hand: the pre-deploy command builds the schema on the first deploy.
+4. Lower the Postgres memory settings and restart `wizard-db` (Postgres settings under Railway Project Setup above). Added after launch (2026-12-19); a new database needs it too.
 
 **2. App service**
 
