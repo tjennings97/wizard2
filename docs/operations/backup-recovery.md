@@ -57,6 +57,7 @@ The following are **not** in the database and are therefore not covered by datab
 - In-memory game state (mid-trick state that has not yet been checkpointed). The last committed checkpoint is the `games.state` JSONB column, written after each round ends.
 - Active Socket.io connections and reconnection timers.
 - Railway environment variables (secrets). These must be documented separately and are not recoverable from a database backup alone.
+- Postgres server settings set with `ALTER SYSTEM` (`shared_buffers`, `max_connections`; see Postgres settings in the Deployment and Infrastructure Plan). A restore over the existing `wizard-db` keeps them; a restore into a new Postgres service starts at the defaults, so set them again and restart that service.
 - The deployed application build. This is recoverable from GitHub via Railway's deploy history.
 
 ## Recovery Scenarios
