@@ -386,6 +386,84 @@ describe('lobby', () => {
     b2.close();
     await a.waitFor('presence_updated', (p) => p.online_users.length === 1);
   });
+
+  const setPresence = (c: TestClient, visible: boolean) =>
+    c.socket.emit('set_presence', { event: 'set_presence', seq: 0, timestamp: new Date().toISOString(), payload: { visible } });
+  /** Waits until the server has handled every event this client sent so far (events on one socket are handled in order). */
+  const settled = async (c: TestClient) => {
+    const from = c.length;
+    c.socket.emit('ping', { event: 'ping', seq: 0, timestamp: new Date().toISOString(), payload: { client_time: new Date().toISOString() } });
+    await c.waitFor('pong', undefined, { from });
+  };
+  const presenceIds = async (viewer: TestUser) =>
+    ids((await api().get('/api/v1/lobby/presence').set('Cookie', viewer.cookie).expect(200)).body);
+  const createAdmin = async (name: string) => {
+    const admin = await createUser(name);
+    await db('users').where({ id: admin.id }).update({ role: 'admin' });
+    return admin;
+  };
+
+  it('leaves an admin who sent set_presence visible: false out of presence until they send true', async () => {
+    const ann = await createUser('Ann');
+    const boss = await createAdmin('Boss');
+    const a = await online(ann);
+    const b = await online(boss);
+    await a.waitFor('presence_updated', (p) => p.online_users.length === 2);
+
+    setPresence(b, false);
+    const hidden = await a.waitFor('presence_updated', (p) => p.online_users.length === 1);
+    expect(ids(hidden.payload.online_users)).toEqual([ann.id]);
+    expect(await presenceIds(ann)).toEqual([ann.id]);
+
+    // Still in the lobby: it keeps getting lobby events.
+    await b.waitFor('presence_updated', (p) => p.online_users.length === 1);
+
+    const from = a.length;
+    setPresence(b, true);
+    await a.waitFor('presence_updated', (p) => p.online_users.length === 2, { from });
+  });
+
+  it('honours set_presence sent straight after connecting, before the socket is placed', async () => {
+    const ann = await createUser('Ann');
+    const boss = await createAdmin('Boss');
+    const a = await online(ann);
+
+    const from = a.length;
+    const b = connect(server.url, boss.cookie);
+    clients.push(b);
+    setPresence(b, false); // buffered by the client and sent the moment the handshake completes
+    const snap = await b.waitFor('lobby_snapshot');
+    expect(ids(snap.payload.online_users)).toEqual([ann.id]);
+    expect(await presenceIds(ann)).toEqual([ann.id]);
+    await settled(b);
+    expect(a.events('presence_updated').filter((e) => e.index >= from).every((e) => e.payload.online_users.length === 1)).toBe(true);
+  });
+
+  it('ignores set_presence from a user who is not an admin', async () => {
+    const [ann, bob] = await Promise.all([createUser('Ann'), createUser('Bob')]);
+    await online(ann);
+    const b = await online(bob);
+    setPresence(b, false);
+    await settled(b);
+    expect(await presenceIds(ann)).toEqual(ids([{ userId: ann.id }, { userId: bob.id }]));
+  });
+
+  it('shows an admin while another of their lobby tabs is visible', async () => {
+    const ann = await createUser('Ann');
+    const boss = await createAdmin('Boss');
+    const a = await online(ann);
+    const b1 = await online(boss);
+    const b2 = await online(boss);
+    await a.waitFor('presence_updated', (p) => p.online_users.length === 2);
+
+    setPresence(b1, false);
+    await settled(b1);
+    expect(await presenceIds(ann)).toEqual(ids([{ userId: ann.id }, { userId: boss.id }]));
+
+    // Hiding the other tab too takes them out, so the first hide did register.
+    setPresence(b2, false);
+    await a.waitFor('presence_updated', (p) => p.online_users.length === 1);
+  });
 });
 
 describe('room membership events', () => {

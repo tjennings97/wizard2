@@ -79,6 +79,18 @@ export function attachSocket(httpServer: HttpServer, rooms: RoomService, options
     socket.data.authCheckedAt = Date.now();
     socket.data.inbox = Promise.resolve();
     socket.data.pingWatchdog = null;
+    socket.data.hidden = false;
+    socket.data.isAdmin = false;
+    // Registered before authentication: the client sends it as soon as it connects, and an event
+    // with no listener yet is dropped. Until the socket is placed in the lobby it only records it.
+    socket.on('set_presence', (envelope: unknown) => {
+      const visible = payloadOf(envelope).visible;
+      if (typeof visible !== 'boolean') return;
+      const userId = socket.data.userId;
+      const shownBefore = userId !== undefined && realtime.isInLobby(userId);
+      socket.data.hidden = !visible;
+      if (userId !== undefined && realtime.isInLobby(userId) !== shownBefore) realtime.broadcastPresence();
+    });
     void onConnection(realtime, rooms, socket, timing).catch((err) => {
       realtime.logError(socket, err, 'socket connect handling failed');
       socket.disconnect(true);
@@ -113,6 +125,7 @@ async function onConnection(realtime: Realtime, rooms: RoomService, socket: AppS
   socket.data.userId = user.id;
   socket.data.sessionId = session.id;
   socket.data.traceId = session.traceId;
+  socket.data.isAdmin = user.role === 'admin';
   socket.data.user = { userId: user.id, displayName: user.displayName, avatarConfig: user.avatarConfig };
   socket.join(sessionChannel(session.id));
   socket.join(userChannel(user.id));
@@ -256,7 +269,8 @@ function payloadOf(envelope: unknown): Record<string, unknown> {
  *
  * join_game and sync_request (same session check): state_snapshot, the events missed after
  * `last_seq_seen`, then the pending prompt. leave_game (same check): leave the room; in a game in
- * progress that is a quit. ping: pong, and the ping watchdog.
+ * progress that is a quit. ping: pong, and the ping watchdog. (set_presence is registered on
+ * connection, before authentication.)
  */
 function registerClientEvents(realtime: Realtime, rooms: RoomService, socket: AppSocket, timing: Timing): void {
   const games = rooms.games;

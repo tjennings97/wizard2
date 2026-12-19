@@ -64,6 +64,7 @@ All events below are sent by the client inside the standard envelope. `seq` is a
 | --- | --- | --- |
 | `join_game` | The client reconnects while showing a game (or opens the game URL) | `player_id: string`, `display_name: string`, `last_seq_seen?: number` — the session is checked as for game actions. In a room with a live game: `state_snapshot`, the replayed events after `last_seq_seen` (see Replayed events), then the pending prompt (as after any `state_snapshot`); a player whose seat was held is reconnected (`player_reconnected`). Not in a live game: `game_abandoned` (unicast, the socket's own `seq`) if the user's latest game was abandoned (server restart or time limit), otherwise nothing. Connecting is enough to get back into a game (the server sends `state_snapshot` on connect); `join_game` adds the replay |
 | `leave_game` | Player clicks Leave | `player_id: string` — the socket equivalent of `POST /rooms/{roomId}/leave`, for the socket's room. In a game in progress it is a quit (see Leave in the Lifecycle Summary) |
+| `set_presence` | The client opens or leaves a page that is not the lobby while its socket is in the lobby (the admin panel) | `visible: boolean` — `false` leaves this socket out of lobby presence (`online_users`); `true` puts it back. Honoured for admins only (any other user stays visible). May be sent straight after connecting, before `lobby_snapshot`. A user shows while any of their lobby sockets is visible. The socket stays in the lobby and still receives lobby events. Each new socket starts visible, so the client sends it again after a reconnect. If the user's presence changes, the lobby gets `presence_updated` |
 
 ### Room
 
@@ -124,7 +125,7 @@ The server broadcasts most events to all players in the session. Unicast events 
 | --- | --- | --- |
 | `lobby_snapshot` | **U** | `rooms: RoomSummary[]`, `online_users: UserSummary[]` — sent on entering the lobby |
 | `rooms_updated` | Lobby | `rooms: RoomSummary[]` |
-| `presence_updated` | Lobby | `online_users: UserSummary[]` — also sent when a lobby user changes their display name |
+| `presence_updated` | Lobby | `online_users: UserSummary[]` (users in the lobby, less those on the admin panel: see `set_presence`) — also sent when a lobby user changes their display name |
 | `room_snapshot` | **U** | `room_id`, `config: RoomConfig`, `members: MemberSummary[]`, `host_id` — sent on entering a room, and again to every member of an open room when one of them changes their display name (`PATCH /users/me`). A started game keeps the names it started with |
 | `host_changed` | Room | `room_id`, `host_id` |
 | `room_config_updated` | Room | `room_id`, `config: RoomConfig` — after the host changes config via REST |
