@@ -1481,8 +1481,8 @@ export class GameService {
   }
 
   /**
-   * Numbers the broadcasts, appends them to game_events, then delivers everything in order. A
-   * failed log write is logged and the events are still delivered: the game must not stall on
+   * Numbers the broadcasts, delivers everything in order, then appends them to game_events
+   * before the game's queue moves on. A failed log write is logged: the game must not stall on
    * the audit log. A failed delivery is logged and the remaining ones still go out.
    */
   private async publish(live: LiveGame, ctx: ActionContext, items: Outbound[]): Promise<void> {
@@ -1509,11 +1509,9 @@ export class GameService {
         deliveries.push(() => this.notifier.deliverToUser(game.roomId, item.userId, item.event, item.payload, seq));
       }
     }
-    try {
-      await insertGameEvents(rows);
-    } catch (err) {
-      logger.error({ err, ...this.logFields(live, ctx), seqs: rows.map((r) => r.seq) }, 'game event log write failed');
-    }
+    // Delivered first, so play does not wait on the database (a card reaches the table a write
+    // sooner). Replay stays complete: it reads the log inside this game's queue (withView), which
+    // this write still holds until it has finished.
     // One failed delivery must not stop the rest: the game state has already moved on.
     for (const deliver of deliveries) {
       try {
@@ -1521,6 +1519,11 @@ export class GameService {
       } catch (err) {
         logger.error({ err, ...this.logFields(live, ctx) }, 'game event delivery failed');
       }
+    }
+    try {
+      await insertGameEvents(rows);
+    } catch (err) {
+      logger.error({ err, ...this.logFields(live, ctx), seqs: rows.map((r) => r.seq) }, 'game event log write failed');
     }
   }
 }

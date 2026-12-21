@@ -149,7 +149,7 @@ For each of the N tricks in the round, the play loop runs until all players have
 2. `play_request` emitted to the active player; all others see “waiting”
 3. Active player plays a card from their hand
    - **Guard:** Card must be in hand. If the player holds cards of the led suit, they must follow suit. Jester and Wizard may always be played.
-   - Invalid play is rejected server-side; client shows an error and re-prompts
+   - The tapped card goes to the table at once, before the server answers; an invalid play is rejected server-side, and the client returns the card to the hand, shows an error and re-prompts
 4. `card_played` broadcast to room (hand size decrements for that player)
 5. If more players remain: advance to next player, return to step 2
 6. When all players have played: resolve the trick
