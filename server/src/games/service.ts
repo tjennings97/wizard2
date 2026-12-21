@@ -132,6 +132,14 @@ export const GAME_TIME_LIMIT_MS = 3 * 60 * 60 * 1000;
 /** game_time_warning goes out this long before the limit. */
 export const GAME_TIME_WARNING_LEAD_MS = 15 * 60 * 1000;
 
+/**
+ * Logged events that are read back from game_events: the restart cleanup (abandonInProgressGames:
+ * the players at the start, and why each one who left went) and player stats (the player count).
+ * publish writes a batch holding one of these before sending it, so no client sees one that a
+ * crash kept out of the log.
+ */
+const LOGGED_BEFORE_SENT: ReadonlySet<GameEventType> = new Set<GameEventType>(['game_started', 'user_left']);
+
 /** A spectator of a live game, as state_snapshot lists them. */
 export interface SpectatorEntry {
   userId: string;
@@ -1481,8 +1489,11 @@ export class GameService {
   }
 
   /**
-   * Numbers the broadcasts, appends them to game_events, then delivers everything in order. A
-   * failed log write is logged and the events are still delivered: the game must not stall on
+   * Numbers the broadcasts, appends them to game_events and delivers everything in order, all
+   * before the game's queue moves on. Most events are delivered first, so play does not wait on
+   * the database; a batch with an event something reads back from the log (LOGGED_BEFORE_SENT) is
+   * written first, so a crash in between can never leave clients having seen what the log lacks.
+   * A failed log write is logged and the events are still delivered: the game must not stall on
    * the audit log. A failed delivery is logged and the remaining ones still go out.
    */
   private async publish(live: LiveGame, ctx: ActionContext, items: Outbound[]): Promise<void> {
@@ -1509,18 +1520,32 @@ export class GameService {
         deliveries.push(() => this.notifier.deliverToUser(game.roomId, item.userId, item.event, item.payload, seq));
       }
     }
-    try {
-      await insertGameEvents(rows);
-    } catch (err) {
-      logger.error({ err, ...this.logFields(live, ctx), seqs: rows.map((r) => r.seq) }, 'game event log write failed');
-    }
-    // One failed delivery must not stop the rest: the game state has already moved on.
-    for (const deliver of deliveries) {
+    // Replay stays complete either way: it reads the log inside this game's queue (withView),
+    // which this method holds until the write has finished.
+    const writeFirst = rows.some((r) => LOGGED_BEFORE_SENT.has(r.eventType));
+    const write = async () => {
       try {
-        deliver();
+        await insertGameEvents(rows);
       } catch (err) {
-        logger.error({ err, ...this.logFields(live, ctx) }, 'game event delivery failed');
+        logger.error({ err, ...this.logFields(live, ctx), seqs: rows.map((r) => r.seq) }, 'game event log write failed');
       }
+    };
+    // One failed delivery must not stop the rest: the game state has already moved on.
+    const deliver = () => {
+      for (const d of deliveries) {
+        try {
+          d();
+        } catch (err) {
+          logger.error({ err, ...this.logFields(live, ctx) }, 'game event delivery failed');
+        }
+      }
+    };
+    if (writeFirst) {
+      await write();
+      deliver();
+    } else {
+      deliver();
+      await write();
     }
   }
 }

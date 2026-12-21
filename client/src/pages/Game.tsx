@@ -97,7 +97,7 @@ function screen(game: GameView, connected: boolean) {
           {!game.isSpectator && ` Your seat is held for ${spokenDuration(RECONNECT_WINDOW_MS / 1000)}.`}
         </p>
       )}
-      <Board game={game} />
+      <Board game={game} connected={connected} />
       <TrumpSheet game={game} />
       {game.roundSummary && <RoundSummary key={game.roundSummary.roundNumber} game={game} result={game.roundSummary} />}
       {!game.roundSummary && game.decision && <ContinueOrEnd game={game} />}
@@ -229,7 +229,7 @@ function useShowStands(): [boolean, () => void] {
   return [show, toggle];
 }
 
-function Board({ game }: { game: GameView }) {
+function Board({ game, connected }: { game: GameView; connected: boolean }) {
   const { user } = useAuth();
   const [showStands, toggleStands] = useShowStands();
   // Leave game lives in the menu; its error shows under the bar, where it has room to wrap.
@@ -244,7 +244,15 @@ function Board({ game }: { game: GameView }) {
   const mySeat = game.isSpectator ? null : (game.seats.find((s) => s.userId === me) ?? null);
   const bidTotal = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
   // The card just sent, until the server answers (a new prompt, or an error re-enabling the hand).
-  const [sent, setSent] = useState<CardData | null>(null);
+  const [sent, setSent] = useState<SentCard | null>(null);
+  // While the server has not answered the play_request it was sent for, your card is already on
+  // the table (animation-transitions.md, rule 1's exception). Any answer replaces playRequest, so
+  // it is pending for this render only if the request is still the same object: card_played puts
+  // the real card in its place (same key, so it does not travel again); invalid_play_error sends
+  // it back to the hand. While the connection is down nobody knows whether the server has it, so
+  // the card waits lifted in the hand instead (the reconnect's state_snapshot settles it).
+  const awaiting = !!sent && !!game.playRequest && sent.request === game.playRequest;
+  const pendingPlay = awaiting && connected && game.trick ? sent : null;
   // A rejected card flashes red; `n` restarts the flash if the same card is rejected again.
   const [flash, setFlash] = useState<{ card: CardData; n: number } | null>(null);
   const pending = useRef<CardData | null>(null);
@@ -258,12 +266,17 @@ function Board({ game }: { game: GameView }) {
     pending.current = null;
     setFlash((f) => ({ card, n: (f?.n ?? 0) + 1 }));
   }, [game.error, toast]);
-  useEffect(() => setSent(null), [game.playRequest, game.error]);
+  // The server's answer ends the wait: a new playRequest (card_played, invalid_play_error, a
+  // snapshot) or an error. Not the local clear_error that playCard dispatches as the card is sent.
+  useEffect(() => setSent(null), [game.playRequest]);
+  useEffect(() => {
+    if (game.error) setSent(null);
+  }, [game.error]);
   useEffect(() => {
     if (!game.playRequest) pending.current = null;
   }, [game.playRequest]);
-  const play = (card: CardData) => {
-    setSent(card);
+  const play = (card: CardData, key: string, from: PageRect) => {
+    setSent({ card, key, from, request: game.playRequest });
     pending.current = card;
     playCard(card);
   };
@@ -305,7 +318,7 @@ function Board({ game }: { game: GameView }) {
         <div className="felt" aria-hidden="true" />
         <Trump game={game} />
         {showStands && <Stands spectators={game.spectators} me={me} layoutKey={`${order.map(({ seat }) => seat.userId).join()}|${aspect}`} />}
-        <TrickArea game={game} me={me} positions={positions} handRects={handRects} />
+        <TrickArea game={game} me={me} positions={positions} handRects={handRects} pendingCard={pendingPlay?.card ?? null} sent={sent} />
         <ol className="seats" aria-label="Players, clockwise">
           {order.map(({ seat, pos }) => (
             <Seat
@@ -335,7 +348,7 @@ function Board({ game }: { game: GameView }) {
             <span>{bidProgress(mySeat)}</span>
           </div>
           <Actions game={game} />
-          <Hand game={game} sent={sent} flash={flash} onPlay={play} handRects={handRects} />
+          <Hand game={game} sent={sent} pendingCard={pendingPlay?.card ?? null} flash={flash} onPlay={play} handRects={handRects} />
           <PlayHint game={game} />
         </section>
       )}
@@ -775,6 +788,15 @@ function TrumpText({ kicker, label, red }: { kicker: string; label: string; red:
 /** Last drawn place of each card in the hand, by its hand key (see handKeys). */
 type HandRects = Map<string, { at: { x: number; y: number }; card: PageRect }>;
 
+/** A card you tapped: its key in the hand, where it lay, and the play_request it answers. */
+interface SentCard {
+  card: CardData;
+  key: string;
+  /** The tapped card's place on the page: it travels to the table from here. */
+  from: PageRect;
+  request: GameView['playRequest'];
+}
+
 /** "wizard--" / "suited-hearts-12": identical cards share it. */
 const cardId = (c: CardData) => `${c.type}-${c.suit ?? ''}-${c.rank ?? ''}`;
 
@@ -827,11 +849,17 @@ function TrickArea({
   me,
   positions,
   handRects,
+  pendingCard,
+  sent,
 }: {
   game: GameView;
   me: string;
   positions: Map<string, TablePos>;
   handRects: MutableRefObject<HandRects>;
+  /** Your card, played but not yet confirmed: shown as the trick's next card. */
+  pendingCard: CardData | null;
+  /** The card you tapped, which travels from where you tapped it. */
+  sent: SentCard | null;
 }) {
   const moving = useContext(MotionContext) && canMoveCards();
   // The won trick being swept, held here so the sweep finishes even if the next card (or the next
@@ -866,7 +894,12 @@ function TrickArea({
     };
   }, [held]);
 
-  const current = game.trick && game.trick.cards.length > 0 ? game.trick : null;
+  // Your unconfirmed card goes after the trick's cards, under the key card_played will give it.
+  const trick =
+    game.trick && pendingCard && !game.trick.cards.some((c) => c.player_id === me)
+      ? { ...game.trick, cards: [...game.trick.cards, { player_id: me, card: pendingCard }] }
+      : game.trick;
+  const current = trick && trick.cards.length > 0 ? trick : null;
   // Without motion the won trick stays, highlighted, until the next card is played.
   const resting = !moving && !current ? game.lastTrick : null;
   const cards: TableCard[] = [];
@@ -891,7 +924,7 @@ function TrickArea({
   return (
     <ol className="trick" aria-label={current ? `Trick ${current.trickNumber}` : 'Last trick'} ref={listRef}>
       {cards.map((c, i) => (
-        <TrickCard key={c.key} card={c} z={i + 1} game={game} me={me} handRects={handRects} />
+        <TrickCard key={c.key} card={c} z={i + 1} game={game} me={me} handRects={handRects} sent={sent} />
       ))}
     </ol>
   );
@@ -900,14 +933,28 @@ function TrickArea({
 const trickKey = (round: number, trick: number) => `r${round}-t${trick}`;
 
 /** One card on the felt. It travels in from its player as it mounts (card_played). */
-function TrickCard({ card, z, game, me, handRects }: { card: TableCard; z: number; game: GameView; me: string; handRects: MutableRefObject<HandRects> }) {
+function TrickCard({
+  card,
+  z,
+  game,
+  me,
+  handRects,
+  sent,
+}: {
+  card: TableCard;
+  z: number;
+  game: GameView;
+  me: string;
+  handRects: MutableRefObject<HandRects>;
+  sent: SentCard | null;
+}) {
   const ref = useRef<HTMLLIElement>(null);
   const enter = useEnter();
   useLayoutEffect(() => {
     const li = ref.current;
     const face = li?.querySelector<HTMLElement>('.playing-card');
     if (!enter || !li || !face || !canMoveCards()) return;
-    const from = travelOrigin(li, card.entry, me, handRects.current);
+    const from = travelOrigin(li, card.entry, me, handRects.current, sent);
     if (from) travel(face, from);
     else settle(face);
     // Once, on arrival.
@@ -935,11 +982,13 @@ function TrickCard({ card, z, game, me, handRects }: { card: TableCard; z: numbe
 }
 
 /**
- * Where a played card comes from: your own card from where it lay in your hand (it has just been
- * removed, so its last drawn place), anyone else's from their seat. Null if neither is on screen.
+ * Where a played card comes from: your own card from where you tapped it (`sent`), or else (played
+ * for you: the last card) from where it lay in your hand, its last drawn place; anyone else's from
+ * their seat. Null if neither is on screen.
  */
-function travelOrigin(li: HTMLElement, entry: PlayEntry, me: string, rects: HandRects): PageRect | null {
+function travelOrigin(li: HTMLElement, entry: PlayEntry, me: string, rects: HandRects, sent: SentCard | null): PageRect | null {
   if (entry.player_id === me) {
+    if (sent && sameCard(sent.card, entry.card)) return sent.from;
     const id = cardId(entry.card);
     for (const [key, r] of rects) {
       if (key.startsWith(`${id}#`) && !document.querySelector(`[data-card="${CSS.escape(key)}"]`)) return r.card;
@@ -1190,25 +1239,33 @@ function useHandBox(ref: RefObject<HTMLElement>): { width: number; cardW: number
 }
 
 /**
- * The player's hand. On their turn the legal cards are buttons: a tap plays the card (it lifts
- * until the server confirms, then travels to the table). The rest are dimmed and disabled. Cards
- * of the trump suit carry a gold border. Laid out as stacked fans (fanLayout).
+ * The player's hand. On their turn the legal cards are buttons: a tap plays the card, which leaves
+ * the hand for the table at once while the server confirms it (`pendingCard`); if the server
+ * refuses it, it comes back and flashes red. The rest are dimmed and disabled. Cards of the trump
+ * suit carry a gold border. Laid out as stacked fans (fanLayout).
  */
 function Hand({
   game,
   sent,
+  pendingCard,
   flash,
   onPlay,
   handRects,
 }: {
   game: GameView;
-  sent: CardData | null;
+  sent: SentCard | null;
+  pendingCard: CardData | null;
   flash: { card: CardData; n: number } | null;
-  onPlay: (card: CardData) => void;
+  onPlay: (card: CardData, key: string, from: PageRect) => void;
   handRects: MutableRefObject<HandRects>;
 }) {
   const myTurn = !!game.playRequest && !sent;
-  const hand = sortHand(game.hand ?? []);
+  const sorted = sortHand(game.hand ?? []);
+  // The pending card is left out as card_played will remove it: the first copy (the reducer
+  // removes the first match, and sorting keeps identical cards in order). The keys then match the
+  // confirmed hand's, so with two Wizards the one left is not remounted when the play is confirmed.
+  const gone = pendingCard ? sorted.findIndex((c) => sameCard(c, pendingCard)) : -1;
+  const hand = gone >= 0 ? [...sorted.slice(0, gone), ...sorted.slice(gone + 1)] : sorted;
   const keys = handKeys(hand);
   const listRef = useRef<HTMLUListElement>(null);
   const live = useContext(MotionContext);
@@ -1244,7 +1301,8 @@ function Hand({
       {hand.map((c, i) => {
         const at = layout.pos[i];
         const legal = myTurn && isLegal(game, c);
-        const picked = !!sent && sameCard(sent, c);
+        // Lifted only if the card could not go to the table at once (no trick on it to join).
+        const picked = !!sent && sent.key === keys[i] && sent.request === game.playRequest;
         const trump = !!game.trumpSuit && c.suit === game.trumpSuit;
         const flashing = !!flash && sameCard(flash.card, c);
         const cls = [
@@ -1265,7 +1323,7 @@ function Hand({
               className={cls}
               disabled={!legal}
               aria-label={legal ? `Play ${name}` : name}
-              onClick={() => onPlay(c)}
+              onClick={(e) => onPlay(c, keys[i], pageRect(e.currentTarget))}
             >
               <Card card={c} />
             </button>

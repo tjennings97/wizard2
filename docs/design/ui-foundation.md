@@ -148,7 +148,7 @@ The most important component in the app.
 - Back: royal blue with a gold lozenge pattern and a gilt double edge, all CSS (no image dependency).
 - Playable: full opacity, lift on hover (`transform: translateY(-8px)`).
 - Unplayable: `opacity: 0.35`, no hover, `cursor: not-allowed`.
-- Selected (just tapped, waiting for the server): `border: 2px solid var(--accent-gold)`, lifted. One tap plays a card; there is no confirm step.
+- Tapped: one tap plays a card, with no confirm step. The card leaves the hand for the table at once, while the server confirms it; a refused card comes back and flashes red (animation-transitions.md, `card_played`). Selected, `border: 2px solid var(--accent-gold)` and lifted, is only the fallback for a tap with no trick on the table to join, or a play left unanswered while the connection is down.
 - Wizard card: gilt ring with a gold glow, azure ink, label WIZARD in Cinzel, a star (✦) in the top-right corner.
 - Jester card: azure ring and ink (the Wizard's ink, with a faint azure wash instead of the gilt ring and gold glow), a large E in Cinzel with E in the corners, label JESTER, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
 
@@ -159,7 +159,7 @@ Up to 20 cards without scrolling, one tap to play (decided 2026-12-08; demo in t
 - **Rows of 7** at every screen width, filled in order: 20 cards are 7, 7 and 6; 9 cards are 7 and 2. Each row is centred, on a gentle arc (outer cards tilted up to 4°, dipping 5px).
 - **Left to right**, cards always overlap by a fifth of their width (each shows 48px of a 60px card, 64px of an 80px one), closing up only to fit a full row. On a 375px phone a full row shows 47px of each card, so every card is a tap target at least 44px wide. Below 375px (under the supported minimum) a full row may close up further rather than start a fourth row.
 - **Rows** overlap from the bottom: each row covers the one above only below its centre rank, so the full letter or number shows. A covered card shows its top 56px (60×84) or 72px (80×112), about 3px below the rank's ink. 20 cards on a phone stand about 210px tall.
-- Later cards lie on top (right over left, lower rows over upper). A card with keyboard focus comes to the front so its focus ring shows. Lift on hover or selection works as for any card; the arc's tilt is the separate `rotate` property, so the slide when a card leaves (FLIP) and the lift compose with it.
+- Later cards lie on top (right over left, lower rows over upper). A card with keyboard focus comes to the front so its focus ring shows. Lift on hover works as for any card; the arc's tilt is the separate `rotate` property, so the slide when a card leaves (FLIP) and the lift compose with it.
 
 **Panels and modals**
 

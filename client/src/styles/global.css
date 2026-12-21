@@ -2379,7 +2379,7 @@ button.bid-num.selected:disabled {
   pointer-events: none;
   animation: win-ring calc(var(--duration-fast) + 600ms + var(--duration-normal)) var(--ease-standard) both;
   /* After the last card lands and a 400ms read (trickTimeline in hooks/cardMotion.ts). */
-  animation-delay: calc(var(--duration-slow) + var(--duration-fast) + 400ms);
+  animation-delay: calc(var(--duration-card-travel) + var(--duration-card-land) + 400ms);
 }
 @keyframes win-ring {
   0% {

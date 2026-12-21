@@ -160,6 +160,9 @@
   --duration-normal: 250ms;
   --duration-slow: 400ms;
   --duration-dramatic: 600ms;
+  /* A played card's trip to the table: the flight, then the landing pulse (350ms in all). */
+  --duration-card-travel: 250ms;
+  --duration-card-land: 100ms;
 
   /* Easing */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);

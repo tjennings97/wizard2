@@ -6,7 +6,7 @@ Animations serve the game, not the interface. Every motion either communicates s
 
 **Three rules that govern every animation in this spec:**
 
-1. **Motion follows the server.** Nothing animates until the corresponding WebSocket event arrives. Optimistic animation is never used — a card that animates out then snaps back on `invalid_play_error` is worse than a brief wait.
+1. **Motion follows the server.** Nothing animates until the corresponding WebSocket event arrives. One exception: your own card leaves your hand for the table as you tap it, while `play_card` is still on its way (decided 2026-12-21: the wait for the server after a tap felt slow, and you can only tap cards the server already listed as legal, so a rejection is rare). Everything else, other players' cards included, waits for its event.
 2. **Parallel where possible, sequential only where necessary.** Multiple non-dependent changes animate simultaneously. Sequential chains are reserved for cause-and-effect moments (card played → trick winner declared → cards swept).
 3. **Interruptible beats, uninterruptible resolutions.** Idle animations (turn indicator pulse, disconnect countdown) can be interrupted by a game event. Resolution animations (trick sweep, score count-up) run to completion before the next phase begins.
 
@@ -19,8 +19,10 @@ All durations and curves are defined as CSS custom properties on `:root`. Use th
 --duration-instant:   80ms;   /* state flips: disabled, selected */
 --duration-fast:     150ms;   /* hover, focus, button press */
 --duration-normal:   250ms;   /* panel open/close, toast slide-in */
---duration-slow:     400ms;   /* card play, card lift, modal */
+--duration-slow:     400ms;   /* trump flip, modal */
 --duration-dramatic: 600ms;   /* trick sweep, score count-up start */
+--duration-card-travel: 250ms; /* a played card's flight to the table */
+--duration-card-land:   100ms; /* its landing pulse */
 
 /* Easing curves */
 --ease-standard:  cubic-bezier(0.4, 0, 0.2, 1);  /* most UI motion */
@@ -45,14 +47,13 @@ Each entry maps a WebSocket event to its visual behaviour. Triggered on event, n
 
 ### `card_played` (on `card_played` broadcast)
 
-Sequence (total \~550ms, first three run in parallel):
+Sequence (total 350ms, the first two run in parallel):
 
-1. **Card lifts** from player's hand: `transform: translateY(-8px)` over `--duration-fast` with `--ease-spring`.
-2. **Other hand cards** close the gap: each slides from its old place in the stacked fans to its new one (FLIP on its layout position) over `--duration-normal` with `--ease-standard`.
-3. **Card travels** to table center: `transform: translate(x, y)` + `scale(0.9)` over `--duration-slow` with `--ease-standard`. Start position = card's current DOM coordinates (use `getBoundingClientRect`).
-4. **Card lands** on table: brief scale pulse `scale(0.9 → 1.0)` over `--duration-fast` with `--ease-spring`.
+1. **Other hand cards** close the gap (your own card only): each slides from its old place in the stacked fans to its new one (FLIP on its layout position) over `--duration-normal` with `--ease-standard`.
+2. **Card travels** to its place on the table: `transform: translate(x, y)` + `scale(0.9)` over `--duration-card-travel` with `--ease-standard`. Start position = card's current DOM coordinates (use `getBoundingClientRect`).
+3. **Card lands** on table: brief scale pulse `scale(0.9 → 1.0)` over `--duration-card-land` with `--ease-spring`.
 
-Every card, yours included, travels on receipt of `card_played` (rule 1: nothing optimistic). Your card starts from where it lay in your hand, already lifted by the two-tap selection (step 1); another player's starts from their seat. A card whose player has left the table has nowhere to come from, so it only settles in place (fade and scale in).
+Another player's card travels from their seat on receipt of `card_played`. Your own card travels from where it lay in your hand as you tap it (rule 1's exception), and `play_card` is sent at the same moment. When `card_played` confirms it, the card is already in place and does not move again. A card whose player has left the table has nowhere to come from, so it only settles in place (fade and scale in).
 
 **Winning so far.** The card that `current_winner_id` names carries a thin gold ring (`box-shadow: 0 0 0 2px var(--accent-gold)`, eased over `--duration-fast` as for any card's shadow). When a later card takes the lead, the ring moves to it as that card lands. The won trick keeps its full 3px ring (`trick_complete`). An auto-played last card (`auto_played: true`) travels like any other.
 
@@ -60,7 +61,7 @@ Every card, yours included, travels on receipt of `card_played` (rule 1: nothing
 
 ### `invalid_play_error` (unicast, your turn only)
 
-1. Card snaps back to hand with `--ease-spring` over `--duration-normal`.
+1. Card leaves the table and is back in its place in your hand at once; the other hand cards slide back to make room (the same FLIP as `card_played`).
 2. Card flashes red: `box-shadow: 0 0 0 3px var(--color-danger)` pulses once over `--duration-fast`, fades over `--duration-normal`.
 3. Toast slides in top-center: `invalid_play_error.reason` as the message, `--color-danger` variant, 3s auto-dismiss.
 4. `legal_cards` from the payload → re-apply unplayable state (`opacity: 0.35`) to any cards not in that set.
@@ -161,7 +162,7 @@ Applied only when it is the current player's turn and the card is in `legal_card
 
 ### Card selected state
 
-One tap plays a card: there is no separate select step or confirm button. The tapped card lifts into this state while `play_card` is sent and holds it until `card_played` confirms the play (then it travels to the table) or `invalid_play_error` rejects it:
+One tap plays a card: there is no separate select step or confirm button. The tapped card goes straight to the table (`card_played`, rule 1's exception), so this state is only a fallback: for a tap when there is no trick on the table for the card to join, and for a card whose play is unanswered while the connection is down (it leaves the table and waits here, since nobody knows yet whether the server has it; the reconnect settles it). The card then lifts into this state while `play_card` is sent and holds it until `card_played` confirms the play (then it travels to the table) or `invalid_play_error` rejects it:
 
 ```css
 .card--selected {

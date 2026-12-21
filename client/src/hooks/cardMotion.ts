@@ -44,18 +44,19 @@ const RING_HOLD_MS = 600;
 
 /**
  * The trick_complete sequence, in ms from the moment the trick is won (when the last card has
- * only just started to travel): the card lands, a pause, the winner's ring, the sweep to the
- * winner, the fade.
+ * only just started to travel, or, if it was yours, set off as you tapped it): the card lands, a
+ * pause, the winner's ring, the sweep to the winner, the fade.
  */
 export function trickTimeline() {
   const fast = cssMs('--duration-fast');
-  const slow = cssMs('--duration-slow');
+  const flight = cssMs('--duration-card-travel');
+  const land = cssMs('--duration-card-land');
   const dramatic = cssMs('--duration-dramatic');
-  const landed = slow + fast;
+  const landed = flight + land;
   const ring = landed + TRICK_READ_MS;
   const sweep = ring + fast + RING_HOLD_MS;
   const arrive = sweep + dramatic;
-  return { fast, slow, dramatic, landed, ring, sweep, arrive, end: arrive + fast };
+  return { fast, flight, land, dramatic, landed, ring, sweep, arrive, end: arrive + fast };
 }
 
 /**
@@ -72,10 +73,10 @@ export function travel(el: HTMLElement, from: PageRect): Animation | null {
   return el.animate(
     [
       { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${scale})`, easing: cssEase('--ease-standard') },
-      { transform: 'scale(0.9)', offset: t.slow / (t.slow + t.fast), easing: cssEase('--ease-spring') },
+      { transform: 'scale(0.9)', offset: t.flight / t.landed, easing: cssEase('--ease-spring') },
       { transform: 'none' },
     ],
-    { duration: t.slow + t.fast },
+    { duration: t.landed },
   );
 }
 
