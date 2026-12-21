@@ -162,7 +162,7 @@ Applied only when it is the current player's turn and the card is in `legal_card
 
 ### Card selected state
 
-One tap plays a card: there is no separate select step or confirm button. The tapped card goes straight to the table (`card_played`, rule 1's exception), so this state is only a fallback, for a tap when there is no trick on the table for the card to join. The card then lifts into this state while `play_card` is sent and holds it until `card_played` confirms the play (then it travels to the table) or `invalid_play_error` rejects it:
+One tap plays a card: there is no separate select step or confirm button. The tapped card goes straight to the table (`card_played`, rule 1's exception), so this state is only a fallback: for a tap when there is no trick on the table for the card to join, and for a card whose play is unanswered while the connection is down (it leaves the table and waits here, since nobody knows yet whether the server has it; the reconnect settles it). The card then lifts into this state while `play_card` is sent and holds it until `card_played` confirms the play (then it travels to the table) or `invalid_play_error` rejects it:
 
 ```css
 .card--selected {

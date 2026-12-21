@@ -148,7 +148,7 @@ The most important component in the app.
 - Back: royal blue with a gold lozenge pattern and a gilt double edge, all CSS (no image dependency).
 - Playable: full opacity, lift on hover (`transform: translateY(-8px)`).
 - Unplayable: `opacity: 0.35`, no hover, `cursor: not-allowed`.
-- Tapped: one tap plays a card, with no confirm step. The card leaves the hand for the table at once, while the server confirms it; a refused card comes back and flashes red (animation-transitions.md, `card_played`). Selected, `border: 2px solid var(--accent-gold)` and lifted, is only the fallback for a tap with no trick on the table to join.
+- Tapped: one tap plays a card, with no confirm step. The card leaves the hand for the table at once, while the server confirms it; a refused card comes back and flashes red (animation-transitions.md, `card_played`). Selected, `border: 2px solid var(--accent-gold)` and lifted, is only the fallback for a tap with no trick on the table to join, or a play left unanswered while the connection is down.
 - Wizard card: gilt ring with a gold glow, azure ink, label WIZARD in Cinzel, a star (✦) in the top-right corner.
 - Jester card: azure ring and ink (the Wizard's ink, with a faint azure wash instead of the gilt ring and gold glow), a large E in Cinzel with E in the corners, label JESTER, a crescent (☾) in the top-right corner. The corner charge drops on small cards with the label.
 

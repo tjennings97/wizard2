@@ -90,6 +90,40 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+describe('event log writes and delivery', () => {
+  afterEach(() => mocked.insertGameEvents.mockImplementation(async () => undefined));
+
+  /** For each game_events write: the events in it, and every event delivered before it. */
+  function recordWrites(t: ReturnType<typeof setup>) {
+    const writes: { events: string[]; deliveredBefore: string[] }[] = [];
+    mocked.insertGameEvents.mockImplementation(async (rows) => {
+      writes.push({ events: rows.map((r) => r.event), deliveredBefore: t.sent.map((e) => e.event) });
+    });
+    return (event: string) => writes.find((w) => w.events.includes(event))!;
+  }
+
+  it('sends a played card before logging it, so play does not wait on the database', async () => {
+    const t = setup();
+    const writeOf = recordWrites(t);
+    await t.service.launch(t.game, t.game.startRound());
+    for (const id of ['b', 'c', 'a']) await t.service.placeBid('r1', t.ctx(id), 0);
+    await t.service.playCard('r1', t.ctx('b'), S('hearts', 5).toData());
+    expect(writeOf('card_played').deliveredBefore).toContain('card_played');
+  });
+
+  it('logs game_started and user_left before sending them: restart cleanup and stats read them back', async () => {
+    const t = setup(['a', 'b', 'c', 'd']);
+    const writeOf = recordWrites(t);
+    await t.service.launch(t.game, t.game.startRound());
+    expect(writeOf('game_started').deliveredBefore).not.toContain('game_started');
+
+    t.inRoom.delete('d');
+    await t.service.userLeft('r1', 'd', 'voluntary', { user_id: 'd', role: 'player', reason: 'voluntary' });
+    expect(writeOf('user_left').deliveredBefore).not.toContain('user_left');
+    expect(t.room('user_left')).toHaveLength(1);
+  });
+});
+
 describe('the 2-minute seat hold', () => {
   it('player_disconnected carries the deadline; at 2 min the room service is told the player timed out', async () => {
     const t = setup();
