@@ -180,19 +180,27 @@ class TestMetrics:
         assert them.get("/users/me/metrics").json()["winRate"] == 1
 
     def test_perfect_games_by_round_count(self, players, seed_game):
-        (me, u), (_, a), (_, b) = players(3)
+        (me, u), (_, a), (_, b), (_, c) = players(4)
         others = lambda n: [Seat(a["id"], "loss", [(1, 0)] * n), Seat(b["id"], "loss", [(1, 0)] * n)]  # noqa: E731
-        # Round count from the engine's checkpoint, from the room's config, and from the default (60 // 3).
+        # Perfect: full length for the players at the start. 3 players: 20 rounds, the default
+        # (60 // 3); 4 players: 15, from the engine's checkpoint.
+        seed_game([Seat(u["id"], "win", exact(20))] + others(20))
+        seed_game([Seat(u["id"], "win", exact(15))] + others(15) + [Seat(c["id"], "loss", [(1, 0)] * 15)],
+                  state_round_count=15)
+        # Not perfect: shortened by the host (from the checkpoint and from the room's config).
         seed_game([Seat(u["id"], "win", exact(8))] + others(8), state_round_count=8)
         seed_game([Seat(u["id"], "win", exact(8))] + others(8), room_round_count=8)
-        seed_game([Seat(u["id"], "win", exact(20))] + others(20))
+        # Not perfect: full length (60 // 4), but c quit along the way.
+        seed_game([Seat(u["id"], "win", exact(15))] + others(15) + [Seat(c["id"], "incomplete", [(1, 0)] * 3, "player_quit")])
         # Not perfect: one miss; incomplete with every bid exact.
-        seed_game([Seat(u["id"], "loss", exact(3) + [(1, 0)])] + others(4), state_round_count=4)
+        seed_game([Seat(u["id"], "loss", exact(19) + [(1, 0)])] + others(20))
         seed_game([Seat(u["id"], "incomplete", exact(2), "mutual_end")] + others(2), status="incomplete",
-                  drop_reason="mutual_end", state_round_count=12)
+                  drop_reason="mutual_end")
         m = me.get("/users/me/metrics").json()
-        assert m["perfectGames"] == 3
-        assert m["perfectGamesByRounds"] == {"8": 2, "20": 1}
+        assert m["perfectGames"] == 2
+        assert m["perfectGamesByRounds"] == {"15": 1, "20": 1}
+        perfect = [e["roundCount"] for e in me.get("/users/me/history?limit=20").json()["data"] if e["perfect"]]
+        assert sorted(perfect) == [15, 20]
 
     def test_win_rate_by_player_count(self, players, seed_game):
         everyone = players(5)

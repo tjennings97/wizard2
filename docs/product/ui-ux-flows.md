@@ -50,7 +50,7 @@ The `reason` comes from REST `details.reason` or the socket `session_error`. A f
 | Overbid / underbid | Overbid: you bid more tricks than you won. Underbid: you bid fewer tricks than you won. Each is shown as a share of all rounds you've played. |
 | Average bid error | On average, how many tricks your bid was off by. Exact rounds count as 0. |
 | Average score per round | Your total points ÷ rounds you've played, including rounds from games that ended early. |
-| Perfect games | Completed games where every one of your bids was exact, grouped by how many rounds the game had. |
+| Perfect games | Full-length games, the most rounds for the number of players, where every one of your bids was exact and nobody left the game. Grouped by how many rounds the game had. |
 | Win rate by player count | Win rate for completed games of each size, by the number of players at the start. Sizes you haven't completed a game at aren't shown. |
 | *History footnote* | Placement: tied players share a place (1st, 1st, 3rd). Games that ended early show no placement, just the reason they ended. Opponents are shown with their current name and avatar. |
 

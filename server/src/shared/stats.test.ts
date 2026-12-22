@@ -1,6 +1,9 @@
 import { isPerfect, summarize, type GameTally } from './stats';
 
-/** A finished game for one player; rounds given as [bid, tricksWon] pairs, scored per the rules. */
+/**
+ * A finished game for one player; rounds given as [bid, tricksWon] pairs, scored per the rules.
+ * By default a full-length game (its round count is the maximum) where nobody dropped.
+ */
 function game(outcome: GameTally['outcome'], rounds: [number, number][], extra: Partial<GameTally> = {}): GameTally {
   const record = { exact: 0, overbid: 0, underbid: 0 };
   let scoreSum = 0;
@@ -14,7 +17,19 @@ function game(outcome: GameTally['outcome'], rounds: [number, number][], extra: 
     tricksWon += won;
     bidErrorSum += Math.abs(bid - won);
   }
-  return { outcome, finalScore: scoreSum, playerCount: 4, roundCount: rounds.length, bidRecord: record, scoreSum, tricksWon, bidErrorSum, ...extra };
+  return {
+    outcome,
+    finalScore: scoreSum,
+    playerCount: 4,
+    roundCount: rounds.length,
+    maxRoundCount: rounds.length,
+    everyoneFinished: true,
+    bidRecord: record,
+    scoreSum,
+    tricksWon,
+    bidErrorSum,
+    ...extra,
+  };
 }
 
 describe('summarize', () => {
@@ -71,13 +86,18 @@ describe('summarize', () => {
     expect((m.bidAccuracyRate ?? 0) + (m.overbidRate ?? 0) + (m.underbidRate ?? 0)).toBeCloseTo(1);
   });
 
-  it('counts perfect games by round count, completed games only', () => {
+  it('counts perfect games by round count: completed, full length, nobody dropped', () => {
+    const allExact = (n: number) => Array.from({ length: n }, () => [1, 1] as [number, number]);
     const m = summarize([
-      game('win', Array.from({ length: 8 }, () => [1, 1] as [number, number])),
-      game('loss', Array.from({ length: 8 }, () => [0, 0] as [number, number])),
-      game('win', Array.from({ length: 20 }, () => [1, 1] as [number, number])),
-      game('incomplete', [[1, 1], [1, 1]], { roundCount: 12 }),
+      game('win', allExact(8), { playerCount: 7 }),
+      game('loss', Array.from({ length: 8 }, () => [0, 0] as [number, number]), { playerCount: 7 }),
+      game('win', allExact(20), { playerCount: 3 }),
+      game('incomplete', [[1, 1], [1, 1]], { roundCount: 12, maxRoundCount: 12 }),
       game('win', [[1, 1], [1, 0]]),
+      // Shortened by the host: 8 of a possible 15 rounds.
+      game('win', allExact(8), { maxRoundCount: 15 }),
+      // Full length, but a player quit along the way.
+      game('win', allExact(15), { everyoneFinished: false }),
     ]);
     expect(m.perfectGames).toBe(3);
     expect(m.perfectGamesByRounds).toEqual({ '8': 2, '20': 1 });
@@ -97,10 +117,21 @@ describe('summarize', () => {
 });
 
 describe('isPerfect', () => {
+  const full = { roundCount: 5, maxRoundCount: 5, everyoneFinished: true };
+  const allExact = { exact: 5, overbid: 0, underbid: 0 };
+  it('is true for a completed, full-length game with every bid exact and nobody dropped', () => {
+    expect(isPerfect({ outcome: 'loss', bidRecord: allExact, ...full })).toBe(true);
+  });
   it('is false for an incomplete game even with every bid exact', () => {
-    expect(isPerfect({ outcome: 'incomplete', bidRecord: { exact: 5, overbid: 0, underbid: 0 } })).toBe(false);
+    expect(isPerfect({ outcome: 'incomplete', bidRecord: allExact, ...full })).toBe(false);
   });
   it('is false with no scored rounds', () => {
-    expect(isPerfect({ outcome: 'win', bidRecord: { exact: 0, overbid: 0, underbid: 0 } })).toBe(false);
+    expect(isPerfect({ outcome: 'win', bidRecord: { exact: 0, overbid: 0, underbid: 0 }, ...full })).toBe(false);
+  });
+  it('is false for a game set shorter than the maximum for its players', () => {
+    expect(isPerfect({ outcome: 'win', bidRecord: allExact, ...full, maxRoundCount: 15 })).toBe(false);
+  });
+  it('is false when someone quit or timed out, even if the game was completed', () => {
+    expect(isPerfect({ outcome: 'win', bidRecord: allExact, ...full, everyoneFinished: false })).toBe(false);
   });
 });

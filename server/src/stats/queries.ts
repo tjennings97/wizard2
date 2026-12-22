@@ -34,6 +34,7 @@ interface GameRow {
   placement: number | null;
   placement_of: number | null;
   left_early: boolean;
+  everyone_finished: boolean;
   exact: number;
   overbid: number;
   underbid: number;
@@ -124,6 +125,11 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
                OR coalesce(g.state -> 'droppedPlayers', '[]'::jsonb)
                     @> jsonb_build_array(jsonb_build_object('userId', gr.user_id::text)))) AS left_early`,
       ),
+      // Nobody quit or timed out: at a game's end everyone still seated gets win or loss, and each
+      // player who left gets incomplete (and in an incomplete game everyone does).
+      conn.raw(
+        `NOT EXISTS (SELECT 1 FROM game_results x WHERE x.game_id = gr.game_id AND x.outcome = 'incomplete') AS everyone_finished`,
+      ),
       'rs.exact',
       'rs.overbid',
       'rs.underbid',
@@ -142,6 +148,9 @@ const toTally = (r: GameRow): GameTally => ({
   finalScore: r.final_score,
   playerCount: r.player_count,
   roundCount: r.round_count,
+  // Only the standard deck is built (Camelot will need the game's deck size here).
+  maxRoundCount: Math.floor(STANDARD_DECK_SIZE / Math.max(r.player_count, 1)),
+  everyoneFinished: r.everyone_finished,
   bidRecord: { exact: r.exact, overbid: r.overbid, underbid: r.underbid },
   scoreSum: r.score_sum,
   tricksWon: r.tricks_won,

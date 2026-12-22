@@ -226,7 +226,7 @@ components:
           description: Number of players ranked (the player count at game end). Null when placement is null.
         perfect:
           type: boolean
-          description: True for a completed game in which every one of this player's bids was exact.
+          description: True for a completed game at full length (the most rounds the deck allows for the players at the start), in which nobody quit or timed out and every one of this player's bids was exact. A game the host shortened, or one where any player dropped, is never perfect.
         bidRecord:
           type: object
           description: This player's scored rounds in the game. The three counts add up to roundsPlayed.
@@ -344,7 +344,7 @@ components:
           description: Rounds where the bid was lower than the tricks won ÷ roundsPlayed. Null when roundsPlayed is 0.
         perfectGames:
           type: integer
-          description: Completed games where every one of this player's bids was exact.
+          description: Perfect games (see GameResultEntry.perfect): completed at full length, nobody dropped, every one of this player's bids exact.
         perfectGamesByRounds:
           type: object
           additionalProperties:
@@ -352,7 +352,8 @@ components:
           description: >
             perfectGames broken down by the game's round count. Keys are round
             counts, values are counts of perfect games of that length, e.g.
-            {"8": 3, "20": 1}. Empty when perfectGames is 0.
+            {"8": 3, "20": 1}. Since a perfect game is full length, its round count
+            follows from the player count at the start (20 for 3 players, 8 for 7). Empty when perfectGames is 0.
           example:
             "8": 3
             "20": 1

@@ -84,6 +84,10 @@ export interface GameTally {
   playerCount: number;
   /** Rounds the game was set to last. */
   roundCount: number;
+  /** The most rounds the deck allows for the players seated at the start. */
+  maxRoundCount: number;
+  /** No player quit or timed out: every game_results row of the game is a win or a loss. */
+  everyoneFinished: boolean;
   bidRecord: BidRecord;
   /** Sum of the player's score deltas over their scored rounds in this game. */
   scoreSum: number;
@@ -96,9 +100,18 @@ export const roundsIn = (r: BidRecord): number => r.exact + r.overbid + r.underb
 
 export const isCompleted = (outcome: GameOutcome): boolean => outcome !== 'incomplete';
 
-/** A completed game in which every one of the player's bids was exact. */
-export const isPerfect = (g: Pick<GameTally, 'outcome' | 'bidRecord'>): boolean =>
-  isCompleted(g.outcome) && roundsIn(g.bidRecord) > 0 && g.bidRecord.overbid === 0 && g.bidRecord.underbid === 0;
+/**
+ * A perfect game: completed at full length (the most rounds for the players at the start), with
+ * nobody dropping out along the way, and every one of the player's bids exact. A shortened game,
+ * or one where someone quit or timed out, never counts, however the bids went.
+ */
+export const isPerfect = (g: Pick<GameTally, 'outcome' | 'bidRecord' | 'roundCount' | 'maxRoundCount' | 'everyoneFinished'>): boolean =>
+  isCompleted(g.outcome) &&
+  g.roundCount === g.maxRoundCount &&
+  g.everyoneFinished &&
+  roundsIn(g.bidRecord) > 0 &&
+  g.bidRecord.overbid === 0 &&
+  g.bidRecord.underbid === 0;
 
 const ratio = (n: number, d: number): number | null => (d === 0 ? null : n / d);
 
