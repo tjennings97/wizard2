@@ -1,7 +1,7 @@
 import { db } from '../db/knex';
 import { Card, Deck, Game, type DeckFactory } from '../engine';
 import * as socketAuth from '../socket/auth';
-import { connect, connectReady, createUser, resetDb, sleep, startServer, TEST_AVATAR, type TestClient, type TestUser, jsonApi } from '../test/helpers';
+import { connect, connectReady, createUser, resetDb, sleep, startServer, waitForLog, TEST_AVATAR, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 /**
  * The next test's decks, by round number. Unset rounds get a fixed deck whose flip is a suited
@@ -202,7 +202,7 @@ describe('starting a game', () => {
   it('logs every broadcast to game_events with its seq; the sent payload never holds hands', async () => {
     decks[1] = stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), J()]);
     const t = await startTable();
-    await t.pc[1].waitFor('bid_request');
+    await waitForLog(t.gameId, (await t.pc[1].waitFor('bid_request')).seq);
 
     const rows = await db('game_events').where({ game_id: t.gameId }).orderBy('seq');
     expect(rows.map((r) => [r.seq, r.event, r.event_type, r.round_number])).toEqual([
@@ -303,7 +303,7 @@ describe('trump', () => {
       bid_turn: { player_id: ids[1], deadline: expect.any(String) },
     };
     for (const c of [dealer, p2, p3, t.sc[0]]) expect((await c.waitFor('trump_revealed')).payload).toEqual(revealed);
-    await p2.waitFor('bid_request');
+    await waitForLog(t.gameId, (await p2.waitFor('bid_request')).seq);
 
     const row = await db('game_events').where({ game_id: t.gameId, event_type: 'trump_declared' }).first();
     expect(row).toMatchObject({ event: 'trump_revealed', actor_user_id: ids[0], round_number: 1 });
@@ -384,6 +384,7 @@ describe('bidding', () => {
     expect(dealer.events('play_request')).toHaveLength(0);
     expect(t.sc[0].events('play_request')).toHaveLength(0);
 
+    await waitForLog(t.gameId, 8);
     const rows = await db('game_events').where({ game_id: t.gameId }).whereIn('event', ['bid_placed', 'all_bids_placed']).orderBy('seq');
     expect(rows.map((r) => r.event)).toEqual(['bid_placed', 'bid_placed', 'bid_placed', 'all_bids_placed']);
     expect(rows.map((r) => r.seq)).toEqual([5, 6, 7, 8]);
@@ -659,6 +660,7 @@ describe('joining a game in progress', () => {
     expect(joined.seq).toBe(5);
     expect(joined.payload).toMatchObject({ role: 'spectator', seat_index: null, spectator_count: 1 });
     expect((await lc.waitFor('user_joined')).seq).toBe(5);
+    await waitForLog(t.gameId, 5);
     const row = await db('game_events').where({ game_id: t.gameId, seq: 5 }).first();
     expect(row).toMatchObject({ event: 'user_joined', event_type: 'user_joined', actor_user_id: late.id });
 
@@ -926,7 +928,7 @@ describe('round end', () => {
     const t = await startTable({ config: { roundCount: 2 } });
     const ids = t.players.map((p) => p.id);
     await playRound1(t);
-    await t.pc[2].waitFor('bid_request', (p) => p.round_number === 2);
+    await waitForLog(t.gameId, (await t.pc[2].waitFor('bid_request', (p) => p.round_number === 2)).seq);
 
     const rows = await db('game_events').where({ game_id: t.gameId }).where('seq', '>', 8).orderBy('seq');
     expect(rows.map((r) => [r.seq, r.event, r.event_type, r.round_number, r.trick_number])).toEqual([
@@ -998,6 +1000,7 @@ describe('game end', () => {
     );
     expect(await db('rounds').where({ game_id: t.gameId }).count('* as n').first()).toEqual({ n: '2' });
     expect((await db('rooms').where({ id: t.roomId }).first()).state).toBe('completing');
+    await waitForLog(t.gameId, lastRound.seq + 1);
     const logged = await db('game_events').where({ game_id: t.gameId, event: 'game_over' }).first();
     expect(logged).toMatchObject({ event_type: 'game_completed', round_number: 2, seq: lastRound.seq + 1 });
     expect(logged.payload).toMatchObject({ status: 'complete', winners: [ids[0], ids[2]], roundCount: 2, playerCount: 3 });
@@ -1115,6 +1118,7 @@ describe('a whole game', () => {
     expect(sums).toHaveLength(3);
     for (const s of sums) expect(results.find((r) => r.user_id === s.user_id)!.final_score).toBe(Number(s.total));
     for (const e of over.payload.final_scores) expect(results.find((r) => r.user_id === e.player_id)!.final_score).toBe(e.score);
+    await waitForLog(t.gameId, over.seq);
     expect(await db('game_events').where({ game_id: t.gameId }).count('* as n').first()).toEqual({ n: String(over.seq) });
   });
 });
