@@ -1,5 +1,5 @@
 import { createRoom, joinRoom } from '../api/rooms';
-import type { MemberRole, RoomSummary } from '../api/types';
+import { BID_RULE_NAMES, type MemberRole, type RoomSummary } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 import { useGame } from '../context/GameContext';
 import { useRealtime } from '../context/SocketContext';
@@ -164,7 +164,7 @@ function RoomCard({ room: r, disabled, onJoin }: { room: RoomSummary; disabled: 
         </div>
         <div>
           <dt>Bidding</dt>
-          <dd>{r.config.bidRule === 'uneven' ? 'Uneven' : 'Open'}</dd>
+          <dd>{BID_RULE_NAMES[r.config.bidRule]}</dd>
         </div>
       </dl>
       <div className="actions">

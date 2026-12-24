@@ -7,6 +7,7 @@
  * pure TypeScript with only type imports and no Node or DOM APIs.
  */
 import type { AvatarConfig } from './avatar';
+import type { BidRule } from '../engine/rules';
 
 export const GAME_OUTCOMES = ['win', 'loss', 'incomplete'] as const;
 export type GameOutcome = (typeof GAME_OUTCOMES)[number];
@@ -42,6 +43,8 @@ export interface GameResultEntry {
   roundsPlayed: number;
   playerCount: number;
   roundCount: number;
+  /** The game's bid rule: open, uneven or blind. */
+  bidRule: BidRule;
   playedAt: string;
 }
 

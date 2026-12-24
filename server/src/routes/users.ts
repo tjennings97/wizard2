@@ -14,6 +14,7 @@ import { BodyValidator } from '../auth/validation';
 import { MAX_PAGE, queryInt } from '../http/query';
 import { GAME_OUTCOMES, type GameOutcome } from '../shared/stats';
 import { getHistory, getPlayerMetrics } from '../stats/queries';
+import { BID_RULES, type BidRule } from '../engine/rules';
 
 export const usersRouter = jsonRouter();
 
@@ -156,17 +157,33 @@ usersRouter.patch(
 const HISTORY_PAGE_DEFAULT = 20;
 const HISTORY_PAGE_MAX = 100;
 
-// GET /users/me/metrics: totals across the user's finished games (PlayerMetrics in
-// docs/api/openapi-spec.md). Only ever the caller's own stats; there is no route for anyone else's.
+/** The optional bid_rule filter of the stats routes: one of BID_RULES, or a field error. */
+function bidRuleFilter(value: unknown, fields: Record<string, string>): BidRule | undefined {
+  if (value === undefined) return undefined;
+  if (!(BID_RULES as readonly unknown[]).includes(value)) {
+    fields.bid_rule = `Must be one of: ${BID_RULES.join(', ')}.`;
+    return undefined;
+  }
+  return value as BidRule;
+}
+
+// GET /users/me/metrics?bid_rule= : totals across the user's finished games (PlayerMetrics in
+// docs/api/openapi-spec.md), optionally only those played under one bid rule. Only ever the
+// caller's own stats; there is no route for anyone else's.
 usersRouter.get(
   '/me/metrics',
   requireAuth,
   asyncHandler(async (req, res) => {
-    res.status(200).json(await getPlayerMetrics(req.user!.id));
+    const fields: Record<string, string> = {};
+    const bidRule = bidRuleFilter(req.query.bid_rule, fields);
+    if (Object.keys(fields).length > 0) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `Invalid request: ${Object.keys(fields).join(', ')}.`, { fields });
+    }
+    res.status(200).json(await getPlayerMetrics(req.user!.id, { bidRule }));
   }),
 );
 
-// GET /users/me/history?page=&limit=&outcome= : the user's games, newest first (GameResultEntry).
+// GET /users/me/history?page=&limit=&outcome=&bid_rule= : the user's games, newest first (GameResultEntry).
 usersRouter.get(
   '/me/history',
   requireAuth,
@@ -178,9 +195,10 @@ usersRouter.get(
     if (outcome !== undefined && !(GAME_OUTCOMES as readonly unknown[]).includes(outcome)) {
       fields.outcome = `Must be one of: ${GAME_OUTCOMES.join(', ')}.`;
     }
+    const bidRule = bidRuleFilter(req.query.bid_rule, fields);
     if (Object.keys(fields).length > 0) {
       throw new ApiError(400, 'VALIDATION_ERROR', `Invalid request: ${Object.keys(fields).join(', ')}.`, { fields });
     }
-    res.status(200).json(await getHistory(req.user!.id, { page, limit, outcome: outcome as GameOutcome | undefined }));
+    res.status(200).json(await getHistory(req.user!.id, { page, limit, outcome: outcome as GameOutcome | undefined, bidRule }));
   }),
 );

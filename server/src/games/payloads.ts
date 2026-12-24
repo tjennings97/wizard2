@@ -95,7 +95,8 @@ export function bidRequestPayload(game: Game, userId: string) {
   return {
     player_id: userId,
     round_number: round.roundNumber,
-    bids_so_far: bidsSoFar(game),
+    // Under blind bidding nobody sees another bid until all are in.
+    bids_so_far: round.isBlind ? [] : bidsSoFar(game),
     hand_size: game.getPlayer(userId).hand.length,
     allowed_bids: round.allowedBids(userId),
   };

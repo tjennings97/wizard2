@@ -152,6 +152,7 @@ describe('starting a game', () => {
       trump_card: { suit: 'clubs', rank: 12, type: 'suited' },
       trump_source: 'flip',
       bid_turn: { player_id: ids[1], deadline: expect.any(String) },
+      bid_deadline: null,
     });
     // Seat 2's turn to bid ends two minutes from now; their bid_request carries the same deadline.
     const left = Date.parse(revealed.payload.bid_turn.deadline) - Date.now();
@@ -250,6 +251,7 @@ describe('trump', () => {
       trump_card: jester,
       trump_source: null,
       bid_turn: { player_id: t.players[1].id, deadline: expect.any(String) },
+      bid_deadline: null,
     });
     await t.pc[1].waitFor('bid_request');
   });
@@ -265,6 +267,7 @@ describe('trump', () => {
       trump_card: null,
       trump_source: null,
       bid_turn: { player_id: t.players[1].id, deadline: expect.any(String) },
+      bid_deadline: null,
     });
     await t.pc[1].waitFor('bid_request');
   });
@@ -301,6 +304,7 @@ describe('trump', () => {
       trump_source: 'declaration',
       // Bidding (and its timer) starts only once the dealer has declared: declaring has no timer.
       bid_turn: { player_id: ids[1], deadline: expect.any(String) },
+      bid_deadline: null,
     };
     for (const c of [dealer, p2, p3, t.sc[0]]) expect((await c.waitFor('trump_revealed')).payload).toEqual(revealed);
     await waitForLog(t.gameId, (await p2.waitFor('bid_request')).seq);
@@ -419,6 +423,82 @@ describe('bidding', () => {
     });
     emit(p2, 'place_bid', { bid: 0 });
     await p3.waitFor('all_bids_placed', () => true, { from: p3.events('round_started').at(-1)!.index });
+  });
+
+  it('blind rule: everyone bids at once; the room learns only who has bid until all_bids_placed reveals every bid', async () => {
+    decks[1] = stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), S('clubs', 3)]);
+    const t = await startTable({ spectators: 1, config: { roundCount: 2, bidRule: 'blind' } });
+    const [dealer, p2, p3] = t.pc;
+    const spectator = t.sc[0];
+    const ids = t.players.map((p) => p.id);
+
+    const revealed = (await spectator.waitFor('trump_revealed')).payload;
+    expect(revealed).toMatchObject({ bid_turn: null, bid_deadline: expect.any(String) });
+    // Everyone is asked at once, with the same deadline and nothing to see yet.
+    for (const [i, c] of t.pc.entries()) {
+      expect((await c.waitFor('bid_request')).payload).toEqual({
+        player_id: ids[i],
+        round_number: 1,
+        bids_so_far: [],
+        hand_size: 1,
+        allowed_bids: [0, 1],
+        deadline: revealed.bid_deadline,
+      });
+    }
+    expect(spectator.events('bid_request')).toHaveLength(0);
+
+    // The third seat bids first: any order. The room hears who, not what.
+    emit(p3, 'place_bid', { bid: 1 });
+    for (const c of [dealer, p2, p3, spectator]) {
+      expect((await c.waitFor('blind_bid_placed')).payload).toEqual({ player_id: ids[2], auto_bid: false });
+    }
+    expect((await p3.waitFor('blind_bid_confirmed')).payload).toEqual({ player_id: ids[2], bid: 1, auto_bid: false });
+    // A bid is locked.
+    emit(p3, 'place_bid', { bid: 0 });
+    expect((await p3.waitFor('invalid_bid_error')).payload).toMatchObject({ code: 'ALREADY_BID', allowed_bids: [] });
+
+    // A player reconnecting meanwhile sees that P3 has bid, but not the number.
+    p2.close();
+    const again = connect(server.url, t.players[1].cookie);
+    clients.push(again);
+    const view = (await again.waitFor('state_snapshot')).payload.game_state;
+    expect(view.bidTurn).toBeNull();
+    expect(view.bidDeadline).toBe(revealed.bid_deadline);
+    expect(view.players.map((p: { userId: string; bid: number | null; hasBid: boolean }) => [p.userId, p.bid, p.hasBid])).toEqual([
+      [ids[0], null, false],
+      [ids[1], null, false],
+      [ids[2], null, true],
+    ]);
+    expect((await again.waitFor('bid_request')).payload).toMatchObject({ bids_so_far: [], allowed_bids: [0, 1] });
+
+    emit(dealer, 'place_bid', { bid: 0 });
+    await spectator.waitFor('blind_bid_placed', (p) => p.player_id === ids[0]);
+    emit(again, 'place_bid', { bid: 1 }); // total 2 > 1 trick: any total is allowed
+    const bids = [
+      { player_id: ids[1], bid: 1 },
+      { player_id: ids[2], bid: 1 },
+      { player_id: ids[0], bid: 0 },
+    ];
+    for (const c of [dealer, again, p3, spectator]) expect((await c.waitFor('all_bids_placed')).payload).toEqual({ bids });
+
+    // Before the reveal no one received another player's bid: only their own, in blind_bid_confirmed.
+    for (const c of [dealer, again, p3, spectator]) {
+      const reveal = c.events('all_bids_placed')[0].index;
+      const before = c.log.filter((e) => e.index < reveal && e.event !== 'blind_bid_confirmed' && e.event !== 'state_snapshot');
+      for (const e of before) expect(JSON.stringify(e.payload)).not.toMatch(/"bid":\s*\d/);
+    }
+    expect(spectator.events('bid_placed')).toHaveLength(0);
+    expect((await again.waitFor('play_request')).payload).toMatchObject({ player_id: ids[1], trick_number: 1 });
+
+    // The log keeps each bid (payload); what was sent and is replayed (sent_payload) has none.
+    await waitForLog(t.gameId, spectator.events('all_bids_placed')[0].seq);
+    const rows = await db('game_events').where({ game_id: t.gameId, event: 'blind_bid_placed' }).orderBy('seq');
+    expect(rows.map((r) => [r.event_type, r.actor_user_id, r.payload.bid, r.sent_payload])).toEqual([
+      ['bid_placed', ids[2], 1, { player_id: ids[2], auto_bid: false }],
+      ['bid_placed', ids[0], 0, { player_id: ids[0], auto_bid: false }],
+      ['bid_placed', ids[1], 1, { player_id: ids[1], auto_bid: false }],
+    ]);
+    expect(rows[0].payload).toMatchObject({ bidRule: 'blind', priorBids: [], bidPosition: 1 });
   });
 
   it('ignores a repeated idempotency key within the window', async () => {

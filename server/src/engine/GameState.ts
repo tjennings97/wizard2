@@ -125,6 +125,11 @@ export interface PlayerStateView extends Omit<PlayerState, 'hand'> {
   /** The cards, for the viewer's own entry; null for everyone else. */
   hand: CardData[] | null;
   handCount: number;
+  /**
+   * Whether the player has bid this round. While blind bids are being taken, `bid` is null for
+   * everyone but the viewer, and this is the only sign that someone has bid.
+   */
+  hasBid: boolean;
 }
 
 /**

@@ -248,7 +248,7 @@ Avatar configuration is stored as `avatar_config` (four catalog slugs and an opt
 }
 ```
 
-`bid_rule`: `"open"` (no restriction) or `"uneven"` (total must differ from trick count by ≥1, from round 2; round 1 is unrestricted). `deck_type`: `"standard"` (60 cards). `"camelot"` (Wizard Camelot Edition, also 60 cards) is planned for a future version.
+`bid_rule`: `"open"` (no restriction), `"uneven"` (total must differ from trick count by ≥1, from round 2; round 1 is unrestricted) or `"blind"` (everyone bids at once, bids hidden until all are in; no total restriction). `deck_type`: `"standard"` (60 cards). `"camelot"` (Wizard Camelot Edition, also 60 cards) is planned for a future version.
 
 ### games.state (GameState snapshot)
 

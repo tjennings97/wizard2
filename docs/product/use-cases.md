@@ -45,7 +45,7 @@ All human actors except Unregistered Users must be authenticated (Registered Pla
 
 ## UC-06 through UC-10: Lobby and Game Setup
 
-**UC-06 Create Game Room** · Actors: Host (Registered Player), System · Pre: authenticated, not in another active game · Trigger: Host clicks Create Game · Main: Host sets room name, Host sets room name, round count, and bid total rule (open or uneven); System creates room in LOBBY state and returns a join code; Host is placed in the room as first seat · Ext: 0a Host already in a room, UI prompts Leave first; 3a room limit reached server-side, 409 returned · State: AUTHENTICATED to IN LOBBY · API: POST /games
+**UC-06 Create Game Room** · Actors: Host (Registered Player), System · Pre: authenticated, not in another active game · Trigger: Host clicks Create Game · Main: Host sets room name, Host sets room name, round count, and bid rule (open, uneven or blind); System creates room in LOBBY state and returns a join code; Host is placed in the room as first seat · Ext: 0a Host already in a room, UI prompts Leave first; 3a room limit reached server-side, 409 returned · State: AUTHENTICATED to IN LOBBY · API: POST /games
 
 **UC-07 Join Game Room (by code or browse)** · Actors: Registered Player or Unregistered User, System · Pre: room exists and is in LOBBY state; seat count below limit · Trigger: Player enters join code or selects public room from browser · Main: System validates code and seat availability, adds Player to room, broadcasts updated player list to all occupants · Ext: 1a invalid code 404; 1b room full 409; 1c game already started 403 redirect to spectate · State: AUTHENTICATED or UNREGISTERED USER to AUTHENTICATED (post-registration) then IN LOBBY · API: POST /games/{gameId}/join
 

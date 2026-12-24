@@ -17,7 +17,10 @@ export interface User {
 
 export type RoomState = 'open' | 'in_progress' | 'completing' | 'closed';
 export type MemberRole = 'player' | 'spectator';
-export type BidRule = 'open' | 'uneven';
+export type BidRule = 'open' | 'uneven' | 'blind';
+
+/** How each bid rule is named on screen. */
+export const BID_RULE_NAMES: Record<BidRule, string> = { uneven: 'Uneven', open: 'Open', blind: 'Blind' };
 
 export interface RoomConfig {
   roundCount: number;
@@ -128,7 +131,10 @@ export interface PlayerStateView {
   seatOrder: number;
   hand: Card[] | null;
   handCount: number;
+  /** Null before they bid, and for other players while blind bids are being taken. */
   bid: number | null;
+  /** Whether they have bid this round (the only sign of it, for others, under blind bidding). Older servers omit it. */
+  hasBid?: boolean;
   tricksWon: number;
   cumulativeScore: number;
   /** False while the player's seat is held for them to reconnect. */
@@ -167,6 +173,8 @@ export interface GameStateView {
   winnerUserIds: string[];
   /** Whose bid it is and when the server bids for them; null outside bidding. Older servers omit it. */
   bidTurn?: { userId: string; deadline: string } | null;
+  /** Under blind bidding, while bids are being taken: when the server bids 0 for everyone who has not bid. */
+  bidDeadline?: string | null;
   /** Who is watching, in arrival order. Older servers omit it. */
   spectators?: { userId: string; displayName: string; avatarConfig: AvatarConfig }[];
 }

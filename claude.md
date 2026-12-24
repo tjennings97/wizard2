@@ -88,9 +88,9 @@ Event names and payloads are defined in the WebSocket Event Taxonomy ([docs/api/
 
 **Room:** `room_snapshot`, `user_joined`, `user_left`, `host_changed`, `chat_message`, `room_config_updated`, `room_closed`, `game_starting`
 
-**Game:** `game_started`, `round_started`, `trump_revealed`, `bid_placed`, `all_bids_placed`, `card_played`, `trick_complete`, `round_complete`, `continue_or_end_request`, `game_time_warning`, `game_over`, `game_abandoned`
+**Game:** `game_started`, `round_started`, `trump_revealed`, `bid_placed`, `blind_bid_placed`, `all_bids_placed`, `card_played`, `trick_complete`, `round_complete`, `continue_or_end_request`, `game_time_warning`, `game_over`, `game_abandoned`
 
-**Player-specific (individual socket only):** `hand_dealt`, `trump_selection_request`, `bid_request`, `play_request`, `state_snapshot`, `invalid_bid_error`, `invalid_trump_error`, `invalid_play_error`, `pong`
+**Player-specific (individual socket only):** `hand_dealt`, `trump_selection_request`, `bid_request`, `bid_timer_restarted`, `blind_bid_confirmed`, `play_request`, `state_snapshot`, `invalid_bid_error`, `invalid_trump_error`, `invalid_play_error`, `pong`
 
 **Connection:** `player_disconnected`, `player_reconnected`, `user_left` (`reason: "voluntary"` = quit, `"timeout"` = did not reconnect in time), `session_error` (`code: "SESSION_INVALIDATED"` for a displaced socket)
 
@@ -119,7 +119,7 @@ Key schema notes:
 - Max rounds: `Math.floor(deckSize / playerCount)`
 - Trump determination: suited card → sets trump; Jester → no trump; Wizard → dealer declares; last round if `deckSize % playerCount === 0` → no trump
 - Trick winner priority: **first Wizard → highest trump → highest led suit → first Jester**
-- Bid total rule: uneven (default; dealer's bid cannot make sum equal trick count, from round 2) or open
+- Bid rule: uneven (default; dealer's bid cannot make sum equal trick count, from round 2), open, or blind (everyone bids at once with one shared 2-minute timer; bids hidden until all are in, then revealed together; any total)
 
 ## Key Behaviors
 
@@ -129,7 +129,7 @@ Key schema notes:
 
 **Quitting:** A player who leaves intentionally (`leave_game`, or `POST /rooms/{roomId}/leave`) has quit: `user_left` (`reason: "voluntary"`), player-drop rules apply, and they cannot rejoin as a player (they may rejoin as a spectator).
 
-**Bid timer:** Each bidding turn lasts at most 2 minutes (`BID_TIME_MS`); then the server bids for the player: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). It runs while the player is away, separately from the reconnection window; `trump_revealed` / `bid_placed` carry the turn's `bid_turn` deadline, shown as a countdown on the bidder's seat. Declaring trump and playing cards have no timer: the game waits.
+**Bid timer:** Each bidding turn lasts at most 2 minutes (`BID_TIME_MS`); then the server bids for the player: 0, or 1 when 0 is the dealer's forbidden bid under uneven bidding (`bid_placed`, `auto_bid: true`). Under blind bidding the 2 minutes are shared (`bid_deadline` on `trump_revealed`); the room gets `blind_bid_placed` (who, never the number), the bidder `blind_bid_confirmed`, and everyone who has not bid at the deadline bids 0; `all_bids_placed` reveals all bids at once. Views hide other players' bids meanwhile (`hasBid` says who has bid). It runs while the player is away, separately from the reconnection window; `trump_revealed` / `bid_placed` carry the turn's `bid_turn` deadline, shown as a countdown on the bidder's seat. Declaring trump and playing cards have no timer: the game waits.
 
 **Last card played automatically:** A player whose turn it is with one card left has it played for them after 1.5 s (`AUTO_PLAY_MS`), even while away; `card_played` carries `auto_played: true`. Every `card_played` also carries `current_winner_id`, which the table highlights.
 

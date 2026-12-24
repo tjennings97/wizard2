@@ -570,6 +570,35 @@ describe('Game.toPlayerView / toSpectatorView', () => {
     expect(view.players.every((p) => p.hand === null && p.handCount === 1)).toBe(true);
   });
 
+  it('hides other players\' blind bids until every bid is in, but says who has bid', () => {
+    // Round 1 (dealer a): b, c, a get one card each, then ♣3 is flipped.
+    const g = gameWithDecks({ 1: stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), S('clubs', 3)]) }, { config: { roundCount: 3, bidRule: 'blind' } });
+    expect(g.startRound().nextTurnId).toBeNull();
+    expect(g.phase).toBe('bidding');
+    expect(g.currentTurnId).toBeNull();
+    const placed = g.placeBid('c', 1);
+    expect(placed).toMatchObject({ biddingComplete: false, nextTurnId: null });
+
+    const bidOf = (view: ReturnType<Game['toPlayerView']>) =>
+      Object.fromEntries(view.players.map((p) => [p.userId, [p.bid, p.hasBid]]));
+    expect(bidOf(g.toPlayerView('c'))).toEqual({ a: [null, false], b: [null, false], c: [1, true] });
+    expect(bidOf(g.toPlayerView('b'))).toEqual({ a: [null, false], b: [null, false], c: [null, true] });
+    expect(bidOf(g.toSpectatorView())).toEqual({ a: [null, false], b: [null, false], c: [null, true] });
+    // The server-side record keeps the bid.
+    expect(g.toGameState().players.find((p) => p.userId === 'c')!.bid).toBe(1);
+
+    g.placeBid('a', 0);
+    const last = g.placeBid('b', 0);
+    // All in: revealed to everyone; b (left of the dealer) leads the first trick.
+    expect(last).toMatchObject({ biddingComplete: true, nextTurnId: 'b' });
+    expect(bidOf(g.toSpectatorView())).toEqual({ a: [0, true], b: [0, true], c: [1, true] });
+  });
+
+  it('accepts the blind bid rule and rejects an unknown one', () => {
+    expect(makeGame({ config: { roundCount: 3, bidRule: 'blind' } }).config.bidRule).toBe('blind');
+    expect(errorCode(() => makeGame({ config: { roundCount: 3, bidRule: 'secret' as never } }))).toBe('INVALID_CONFIG');
+  });
+
   it('refuses a view for someone who is not an active player', () => {
     const g = makeGame({ players: players('a', 'b', 'c', 'd'), random: seeded(23) });
     g.startRound();

@@ -131,8 +131,12 @@ components:
           example: 10
         bidRule:
           type: string
-          enum: [open, uneven]
+          enum: [open, uneven, blind]
           default: uneven
+          description: >
+            open: any total. uneven: from round 2 the dealer may not make the
+            total equal the trick count. blind: everyone bids at once and no
+            bid is shown until all are in; any total.
         deckType:
           type: string
           enum: [standard]
@@ -273,6 +277,13 @@ components:
             room's config at game start (the host's choice, at most
             Math.floor(deck size ÷ playerCount)). Not recalculated when a
             player drops.
+        bidRule:
+          type: string
+          enum: [open, uneven, blind]
+          description: >
+            The game's bid rule: from its game_started event, else the
+            games.state checkpoint, else its room's config; uneven (the room
+            default) if none records it.
         playedAt:
           type: string
           format: date-time
@@ -756,6 +767,14 @@ paths:
             type: string
             enum: [win, loss, incomplete]
           description: Filter by outcome.
+        - name: bid_rule
+          in: query
+          schema:
+            type: string
+            enum: [open, uneven, blind]
+          description: >
+            Only games played under this bid rule (see GameResultEntry.bidRule).
+            With outcome, both must match; total counts the matching games.
       responses:
         '200':
           description: Paginated list of game results.
@@ -774,6 +793,12 @@ paths:
                     type: integer
                   limit:
                     type: integer
+        '400':
+          description: "VALIDATION_ERROR: page, limit, outcome or bid_rule is invalid."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Not authenticated.
           content:
@@ -785,12 +810,20 @@ paths:
     get:
       summary: Get the authenticated user's performance metrics
       description: >
-        Totals across all of the user's games. See PlayerMetrics for how each
-        figure is calculated. A user with no games gets zero counts, null
-        rates and empty breakdowns.
+        Totals across all of the user's games, or with bid_rule only the
+        games played under that bid rule. See PlayerMetrics for how each
+        figure is calculated. A user with no games (or none under the
+        chosen rule) gets zero counts, null rates and empty breakdowns.
       tags: [Users]
       security:
         - sessionCookie: []
+      parameters:
+        - name: bid_rule
+          in: query
+          schema:
+            type: string
+            enum: [open, uneven, blind]
+          description: Only games played under this bid rule (see GameResultEntry.bidRule).
       responses:
         '200':
           description: Aggregated player metrics.
@@ -798,6 +831,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlayerMetrics'
+        '400':
+          description: "VALIDATION_ERROR: bid_rule is not one of the bid rules."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Not authenticated.
           content:
@@ -1038,7 +1077,7 @@ paths:
                   minimum: 1
                 bidRule:
                   type: string
-                  enum: [open, uneven]
+                  enum: [open, uneven, blind]
       responses:
         '200':
           description: Config updated.

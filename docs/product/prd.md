@@ -164,10 +164,11 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 **Round selection:** The host selects the number of rounds before starting. The selector shows all valid options from 1 to the computed maximum (`floor(60 / max(3, playerCount))`): a room with fewer than 3 players offers the 3-player maximum of 20, since a game cannot start with fewer. The maximum updates live as players join or leave. Round count is locked when the game starts.
 
-**Bid total rule:** The host selects one of two modes before starting:
+**Bid rule:** The host selects one of three modes before starting:
 
 - **Open bidding:** No restriction on the sum of bids
 - **Uneven bidding (default):** Sum of all bids must differ from trick count by at least 1; enforced on the dealer's bid in every round except round 1
+- **Blind bidding:** Everyone bids at the same time, without seeing other bids, within one shared 2-minute timer; all bids are revealed together once everyone has bid or the time runs out (anyone who has not bid bids 0). No restriction on the sum of bids
 
 **Game start:** Only the host can start the game. The start button is enabled when at least 3 players are in the room. Starting the game transitions the room to In Progress and is irreversible.
 
@@ -195,7 +196,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 - Player list and seat order
 - Round count (chosen by host)
-- Bid total rule (open or uneven)
+- Bid rule (open, uneven or blind)
 - Deck type (`standard`; `camelot` as a future option)
 
 **Game lifecycle:**
@@ -299,6 +300,8 @@ All discrete game events are stored in an append-only `game_events` table with t
 | `created_at` | Server timestamp |
 
 The JSONB payload for each event type captures: player hand at time of action, all bids placed (for bid events and card play events), tricks won per player so far, trump suit, round and trick number, seat/play-order position, and the action taken. Trump declaration events capture the dealer's hand and declared suit. Trick completion events flag winning card type (Wizard / trump / suited / Jester).
+
+**Filter by bid rule:** The profile's stats and history can be narrowed to the games played under one bid rule (open, uneven or blind) or show every game (the default). Every metric above is then calculated over those games only (`?bid_rule=` on both endpoints).
 
 **Access:** Player history and metrics are scoped to the authenticated user and shown on their profile (`GET /users/me/metrics`, `GET /users/me/history`). Players cannot see other players' metrics, and admins have no metrics view. A full analytics dashboard (charts, score trends, round-by-round detail for a past game) is deferred to a future release; raw data is collected now.
 
