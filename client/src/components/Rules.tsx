@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import type { BidRule } from '../api/types';
+import { BID_RULE_NAMES, type BidRule } from '../api/types';
 import { Dialog } from './Dialog';
 
 /**
@@ -38,7 +38,7 @@ export function RulesDialog({ bidRule, onClose }: { bidRule?: BidRule; onClose()
     <Dialog title="Rules" onClose={onClose} className="rules">
         {bidRule && (
           <p className="notice rules-this-game">
-            This game uses <strong>{bidRule === 'uneven' ? 'uneven' : 'open'} bidding</strong> (see Bidding).
+            This game uses <strong>{BID_RULE_NAMES[bidRule].toLowerCase()} bidding</strong> (see Bidding).
           </p>
         )}
 
@@ -65,14 +65,33 @@ export function RulesDialog({ bidRule, onClose }: { bidRule?: BidRule; onClose()
         </ul>
 
         <h3>Bidding</h3>
+        <p>Each player bids how many tricks they will win, from 0 up to N. A bid cannot be changed.</p>
+        <p>
+          <strong>Uneven and open bidding: in turn, around the table.</strong>
+        </p>
         <ul>
-          <li>Starting left of the dealer and going clockwise, each player bids 0 up to N. The dealer bids last.</li>
-          <li>Bids are shown to everyone and cannot be changed.</li>
+          <li>Starting left of the dealer and going clockwise, one player bids at a time. The dealer bids last.</li>
+          <li>Each bid is shown to everyone as soon as it is placed.</li>
           <li>
-            <strong>Uneven bidding:</strong> from round 2, the dealer may not bid a number that makes the total
-            of all bids equal the number of tricks. <strong>Open bidding:</strong> any total is allowed.
+            <strong>Uneven:</strong> from round 2, the dealer may not bid a number that makes the total of all
+            bids equal the number of tricks. <strong>Open:</strong> any total is allowed.
           </li>
-          <li>You have 2 minutes to bid. If time runs out, you bid 0 (or 1, if 0 is not allowed).</li>
+          <li>You have 2 minutes when it is your turn. If time runs out, you bid 0 (or 1, if 0 is not allowed).</li>
+        </ul>
+        <p>
+          <strong>Blind bidding: everyone at once, revealed together.</strong>
+        </p>
+        <ul>
+          <li>There are no turns: everyone bids at the same time, in any order.</li>
+          <li>
+            You can see who has bid, but not what. When everyone has bid, all bids are revealed at the same
+            moment.
+          </li>
+          <li>Any total is allowed.</li>
+          <li>
+            Everyone shares the same 2 minutes. When time runs out, anyone who hasn't bid bids 0, and the bids are
+            revealed.
+          </li>
         </ul>
 
         <h3>Playing tricks</h3>

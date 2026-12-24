@@ -13,7 +13,8 @@ export const STAT_EXPLANATIONS = {
     'Overbid: you bid more tricks than you won. Underbid: you bid fewer tricks than you won. Each is shown as a share of all rounds you\'ve played.',
   averageBidError: 'On average, how many tricks your bid was off by. Exact rounds count as 0.',
   averageScorePerRound: "Your total points ÷ rounds you've played, including rounds from games that ended early.",
-  perfectGames: 'Completed games where every one of your bids was exact, grouped by how many rounds the game had.',
+  perfectGames:
+    'Full-length games, the most rounds for the number of players, where every one of your bids was exact and nobody left the game. Grouped by how many rounds the game had.',
   winRateByPlayers:
     "Win rate for completed games of each size, by the number of players at the start. Sizes you haven't completed a game at aren't shown.",
   historyFootnote:

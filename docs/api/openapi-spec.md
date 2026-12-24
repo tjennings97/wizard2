@@ -131,8 +131,12 @@ components:
           example: 10
         bidRule:
           type: string
-          enum: [open, uneven]
+          enum: [open, uneven, blind]
           default: uneven
+          description: >
+            open: any total. uneven: from round 2 the dealer may not make the
+            total equal the trick count. blind: everyone bids at once and no
+            bid is shown until all are in; any total.
         deckType:
           type: string
           enum: [standard]
@@ -226,7 +230,7 @@ components:
           description: Number of players ranked (the player count at game end). Null when placement is null.
         perfect:
           type: boolean
-          description: True for a completed game in which every one of this player's bids was exact.
+          description: True for a completed game at full length (the most rounds the deck allows for the players at the start), in which nobody quit or timed out and every one of this player's bids was exact. A game the host shortened, or one where any player dropped, is never perfect.
         bidRecord:
           type: object
           description: This player's scored rounds in the game. The three counts add up to roundsPlayed.
@@ -273,6 +277,13 @@ components:
             room's config at game start (the host's choice, at most
             Math.floor(deck size ÷ playerCount)). Not recalculated when a
             player drops.
+        bidRule:
+          type: string
+          enum: [open, uneven, blind]
+          description: >
+            The game's bid rule: from its game_started event, else the
+            games.state checkpoint, else its room's config; uneven (the room
+            default) if none records it.
         playedAt:
           type: string
           format: date-time
@@ -344,7 +355,7 @@ components:
           description: Rounds where the bid was lower than the tricks won ÷ roundsPlayed. Null when roundsPlayed is 0.
         perfectGames:
           type: integer
-          description: Completed games where every one of this player's bids was exact.
+          description: Perfect games (see GameResultEntry.perfect): completed at full length, nobody dropped, every one of this player's bids exact.
         perfectGamesByRounds:
           type: object
           additionalProperties:
@@ -352,7 +363,8 @@ components:
           description: >
             perfectGames broken down by the game's round count. Keys are round
             counts, values are counts of perfect games of that length, e.g.
-            {"8": 3, "20": 1}. Empty when perfectGames is 0.
+            {"8": 3, "20": 1}. Since a perfect game is full length, its round count
+            follows from the player count at the start (20 for 3 players, 8 for 7). Empty when perfectGames is 0.
           example:
             "8": 3
             "20": 1
@@ -755,6 +767,14 @@ paths:
             type: string
             enum: [win, loss, incomplete]
           description: Filter by outcome.
+        - name: bid_rule
+          in: query
+          schema:
+            type: string
+            enum: [open, uneven, blind]
+          description: >
+            Only games played under this bid rule (see GameResultEntry.bidRule).
+            With outcome, both must match; total counts the matching games.
       responses:
         '200':
           description: Paginated list of game results.
@@ -773,6 +793,12 @@ paths:
                     type: integer
                   limit:
                     type: integer
+        '400':
+          description: "VALIDATION_ERROR: page, limit, outcome or bid_rule is invalid."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Not authenticated.
           content:
@@ -784,12 +810,20 @@ paths:
     get:
       summary: Get the authenticated user's performance metrics
       description: >
-        Totals across all of the user's games. See PlayerMetrics for how each
-        figure is calculated. A user with no games gets zero counts, null
-        rates and empty breakdowns.
+        Totals across all of the user's games, or with bid_rule only the
+        games played under that bid rule. See PlayerMetrics for how each
+        figure is calculated. A user with no games (or none under the
+        chosen rule) gets zero counts, null rates and empty breakdowns.
       tags: [Users]
       security:
         - sessionCookie: []
+      parameters:
+        - name: bid_rule
+          in: query
+          schema:
+            type: string
+            enum: [open, uneven, blind]
+          description: Only games played under this bid rule (see GameResultEntry.bidRule).
       responses:
         '200':
           description: Aggregated player metrics.
@@ -797,6 +831,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlayerMetrics'
+        '400':
+          description: "VALIDATION_ERROR: bid_rule is not one of the bid rules."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: Not authenticated.
           content:
@@ -1037,7 +1077,7 @@ paths:
                   minimum: 1
                 bidRule:
                   type: string
-                  enum: [open, uneven]
+                  enum: [open, uneven, blind]
       responses:
         '200':
           description: Config updated.

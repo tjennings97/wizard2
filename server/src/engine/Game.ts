@@ -12,7 +12,7 @@ import type {
 import { Player } from './Player';
 import { Round } from './Round';
 import { DeckType, Ruleset, getRuleset } from './rulesets';
-import { BidRule, MAX_PLAYERS, MIN_PLAYERS, TrumpSource, maxRounds } from './rules';
+import { BID_RULES, BidRule, MAX_PLAYERS, MIN_PLAYERS, TrumpSource, maxRounds } from './rules';
 import type { Trick, WinningCardType } from './Trick';
 
 /** Builds the deck for a round. Must return a deck that is ready to deal (shuffled). */
@@ -37,8 +37,11 @@ export interface RoundStarted {
   trumpSuit: Suit | null;
   trumpSource: TrumpSource;
   requiresDeclaration: boolean;
-  /** Bidder (or dealer, if declaration is required) who acts first. */
-  nextTurnId: string;
+  /**
+   * Bidder (or dealer, if declaration is required) who acts first. Null when blind bidding starts:
+   * everyone bids at once.
+   */
+  nextTurnId: string | null;
 }
 
 export interface BidPlaced {
@@ -46,7 +49,8 @@ export interface BidPlaced {
   bid: number;
   bidPosition: number;
   biddingComplete: boolean;
-  nextTurnId: string;
+  /** Who acts next: the next bidder, or the first trick's leader once bidding is complete. Null under blind bidding until every bid is in. */
+  nextTurnId: string | null;
 }
 
 export interface TrickCompleted {
@@ -130,7 +134,7 @@ export class Game {
       throw new EngineError('INVALID_CONFIG', 'Player IDs must be unique');
     }
     const bidRule = opts.config.bidRule ?? 'open';
-    if (bidRule !== 'open' && bidRule !== 'uneven') {
+    if (!BID_RULES.includes(bidRule)) {
       throw new EngineError('INVALID_CONFIG', `Invalid bid rule: ${String(bidRule)}`);
     }
     const max = maxRounds(ruleset.deckSize, count);
@@ -247,7 +251,7 @@ export class Game {
       bid,
       bidPosition: round.bidPosition(playerId),
       biddingComplete,
-      nextTurnId: this.currentTurnId as string,
+      nextTurnId: this.currentTurnId,
     };
   }
 
@@ -446,7 +450,8 @@ export class Game {
 
   /**
    * Snapshot for one player's client: every other player's hand is replaced
-   * by a card count. Send this, never `toGameState()`, in
+   * by a card count, and while blind bids are being taken, every other
+   * player's bid is hidden. Send this, never `toGameState()`, in
    * `state_snapshot`.
    */
   toPlayerView(userId: string): GameStateView {
@@ -454,7 +459,7 @@ export class Game {
     return this.toView(userId);
   }
 
-  /** Snapshot for a spectator: no hands at all, only card counts. */
+  /** Snapshot for a spectator: no hands at all, only card counts; no blind bid until all are in. */
   toSpectatorView(): GameStateView {
     return this.toView(null);
   }
@@ -463,11 +468,15 @@ export class Game {
 
   private toView(viewerUserId: string | null): GameStateView {
     const { players, ...rest } = this.toGameState();
+    // Blind bids stay secret until every bid is in (then the phase moves on to the first trick).
+    const hideBids = this._phase === 'bidding' && this.config.bidRule === 'blind';
     return {
       ...rest,
       viewerUserId,
       players: players.map(({ hand, ...p }) => ({
         ...p,
+        bid: hideBids && p.userId !== viewerUserId ? null : p.bid,
+        hasBid: p.bid !== null,
         hand: p.userId === viewerUserId ? hand : null,
         handCount: hand.length,
       })),
@@ -510,7 +519,7 @@ export class Game {
       trumpSuit: round.trumpSuit,
       trumpSource: round.trumpSource,
       requiresDeclaration: round.awaitingDeclaration,
-      nextTurnId: this.currentTurnId as string,
+      nextTurnId: this.currentTurnId,
     };
   }
 

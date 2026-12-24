@@ -1,13 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router';
 import { closeRoom, leaveRoom, startGame, updateRoomConfig } from '../api/rooms';
-import { MAX_PLAYERS, MAX_SPECTATORS, MIN_PLAYERS_TO_START, maxRounds, type BidRule, type RoomMember } from '../api/types';
+import { BID_RULE_NAMES, MAX_PLAYERS, MAX_SPECTATORS, MIN_PLAYERS_TO_START, maxRounds, type BidRule, type RoomMember } from '../api/types';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime, type RoomView } from '../context/SocketContext';
 import { useAction } from '../hooks/useAction';
 import { AVATAR_SIZE, Avatar } from '../components/Avatar';
 import { useToast } from '../components/Toast';
 import { Rules } from '../components/Rules';
+
+const BID_RULE_HINTS: Record<BidRule, string> = {
+  uneven: "Uneven: the dealer can't bid a number that makes the bids add up to the tricks.",
+  open: 'Open: any bid is allowed.',
+  blind: 'Blind: everyone bids at the same time, and all bids are shown together once everyone has bid. Any total is allowed.',
+};
 
 /**
  * The room before the game (docs/design/ui-foundation.md, "Room / Pre-Game"): the players are the
@@ -146,7 +152,7 @@ export function RoomPage() {
             </label>
             <fieldset className="toggle" disabled={!isHost}>
               <legend>Bid rule</legend>
-              {(['uneven', 'open'] as const).map((rule) => (
+              {(['uneven', 'open', 'blind'] as const).map((rule) => (
                 <button
                   key={rule}
                   type="button"
@@ -155,14 +161,12 @@ export function RoomPage() {
                   onClick={() => setBidRule(rule)}
                   disabled={locked || room.config.bidRule === rule}
                 >
-                  {rule === 'open' ? 'Open' : 'Uneven'}
+                  {BID_RULE_NAMES[rule]}
                 </button>
               ))}
             </fieldset>
             <p className="hint">
-              {room.config.bidRule === 'uneven'
-                ? "Uneven: the dealer can't bid a number that makes the bids add up to the tricks."
-                : 'Open: any bid is allowed.'}
+              {BID_RULE_HINTS[room.config.bidRule]}
             </p>
             <button type="button" className="primary" onClick={start} disabled={locked || !canStart}>
               Start game

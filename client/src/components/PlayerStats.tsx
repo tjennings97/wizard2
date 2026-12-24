@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HistoryOpponent } from '../../../server/src/shared/stats';
 import { fetchMyHistory, fetchMyMetrics, type GameResultEntry, type PlayerMetrics } from '../api/stats';
+import { BID_RULE_NAMES, type BidRule } from '../api/types';
 import { AVATAR_SIZE, Avatar } from './Avatar';
 import { CollapsiblePanel } from './CollapsiblePanel';
 import { InfoTip } from './InfoTip';
@@ -10,7 +11,7 @@ import { useAction } from '../hooks/useAction';
 /**
  * The profile's Stats and History sections (docs/product/ui-ux-flows.md, "Profile — Stats and
  * history"). Figures come straight from GET /users/me/metrics and GET /users/me/history; the
- * client only formats them.
+ * client only formats them. A filter at the top of Stats narrows both to one bid rule's games.
  */
 
 const HISTORY_PAGE = 20;
@@ -53,67 +54,107 @@ function endedText({ dropReason, leftEarly }: GameResultEntry): string {
 
 const OUTCOME_TEXT = { win: 'Win', loss: 'Loss', incomplete: 'Ended early' } as const;
 
-/** Loads both endpoints once. The history list pages on from there with "Load more". */
+/** The filter's choices: every game, or one bid rule's. */
+const RULE_FILTERS: (BidRule | null)[] = [null, 'uneven', 'open', 'blind'];
+
+/**
+ * Loads both endpoints for the chosen bid rule (all games at first), again whenever it changes.
+ * The history list pages on from there with "Load more".
+ *
+ * Only the latest load counts: an older one still in flight when the filter changes neither shows
+ * its data nor touches the busy state or error. If loading a filter fails, the filter goes back to
+ * the rule whose figures are still on screen, so the toggle, the stats and History always agree.
+ */
 export function PlayerStats() {
   const [metrics, setMetrics] = useState<PlayerMetrics | null>(null);
   const [games, setGames] = useState<GameResultEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
-  const load = useAction();
+  // Null: every game. `rule` is the filter chosen; `shown` is the one the figures on screen are for
+  // (they differ only while the chosen one loads).
+  const [rule, setRule] = useState<BidRule | null>(null);
+  const [shown, setShown] = useState<BidRule | null>(null);
+  const shownRef = useRef<BidRule | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const more = useAction();
+  const latest = useRef(0);
 
-  const loadFirst = useCallback(
-    () =>
-      load.run(async () => {
-        const [m, h] = await Promise.all([fetchMyMetrics(), fetchMyHistory({ limit: HISTORY_PAGE })]);
-        setMetrics(m);
-        setGames(h.data);
-        setTotal(h.total);
-        setPage(1);
-      }),
-    [load.run],
-  );
+  const loadFor = useCallback(async (next: BidRule | null) => {
+    const id = ++latest.current;
+    const bidRule = next ?? undefined;
+    setRule(next);
+    setBusy(true);
+    setError(null);
+    try {
+      const [m, h] = await Promise.all([fetchMyMetrics(bidRule), fetchMyHistory({ limit: HISTORY_PAGE, bidRule })]);
+      if (id !== latest.current) return;
+      setMetrics(m);
+      setGames(h.data);
+      setTotal(h.total);
+      setPage(1);
+      setShown(next);
+      shownRef.current = next;
+    } catch (err) {
+      if (id !== latest.current) return;
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setRule(shownRef.current);
+    } finally {
+      if (id === latest.current) setBusy(false);
+    }
+  }, []);
   useEffect(() => {
-    void loadFirst();
-  }, [loadFirst]);
+    void loadFor(null);
+  }, [loadFor]);
 
+  // Pages on through the games already on screen (`shown`), never a filter still loading.
   const loadMore = () =>
     more.run(async () => {
-      const next = page + 1;
-      const h = await fetchMyHistory({ page: next, limit: HISTORY_PAGE });
-      if (h.total === total) {
-        setGames((shown) => [...shown, ...h.data]);
+      const id = latest.current;
+      const bidRule = shown ?? undefined;
+      const stale = () => id !== latest.current;
+      try {
+        const next = page + 1;
+        const h = await fetchMyHistory({ page: next, limit: HISTORY_PAGE, bidRule });
+        if (stale()) return;
+        if (h.total === total) {
+          setGames((list) => [...list, ...h.data]);
+          setPage(next);
+          return;
+        }
+        // A game ended since the list loaded, so every page has shifted. Re-read the pages shown so
+        // far plus the next one (and the stats, which are out of date too) rather than append rows
+        // from a shifted page, which would repeat one game and never reach the new one.
+        const [m, ...pages] = await Promise.all([
+          fetchMyMetrics(bidRule),
+          ...Array.from({ length: next }, (_, i) => fetchMyHistory({ page: i + 1, limit: HISTORY_PAGE, bidRule })),
+        ]);
+        if (stale()) return;
+        const seen = new Set<string>();
+        setGames(pages.flatMap((p) => p.data).filter((g) => !seen.has(g.gameId) && seen.add(g.gameId)));
+        setTotal(pages[pages.length - 1].total);
+        setMetrics(m);
         setPage(next);
-        return;
+      } catch (err) {
+        // The list it was for has been replaced: nothing to report.
+        if (!stale()) throw err;
       }
-      // A game ended since the list loaded, so every page has shifted. Re-read the pages shown so
-      // far plus the next one (and the stats, which are out of date too) rather than append rows
-      // from a shifted page, which would repeat one game and never reach the new one.
-      const [m, ...pages] = await Promise.all([
-        fetchMyMetrics(),
-        ...Array.from({ length: next }, (_, i) => fetchMyHistory({ page: i + 1, limit: HISTORY_PAGE })),
-      ]);
-      const seen = new Set<string>();
-      setGames(pages.flatMap((p) => p.data).filter((g) => !seen.has(g.gameId) && seen.add(g.gameId)));
-      setTotal(pages[pages.length - 1].total);
-      setMetrics(m);
-      setPage(next);
     });
 
   if (!metrics) {
     return (
       <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
-        {load.error ? (
+        {error ? (
           <>
             <p className="error" role="alert">
-              {load.error}
+              {error}
             </p>
-            <button type="button" onClick={() => void loadFirst()} disabled={load.busy}>
+            <button type="button" onClick={() => void loadFor(rule)} disabled={busy}>
               Retry
             </button>
           </>
         ) : (
-          <p className="muted" aria-busy={load.busy}>
+          <p className="muted" aria-busy={busy}>
             Loading your stats…
           </p>
         )}
@@ -121,7 +162,7 @@ export function PlayerStats() {
     );
   }
 
-  if (metrics.totalGames === 0) {
+  if (metrics.totalGames === 0 && shown === null) {
     return (
       <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
         <p className="muted">No games yet. Your stats appear here after your first game.</p>
@@ -129,10 +170,26 @@ export function PlayerStats() {
     );
   }
 
+  const filter = <RuleFilter value={rule} onChange={(r) => {
+        if (r !== rule) void loadFor(r);
+      }} busy={busy} error={error} />;
+  if (metrics.totalGames === 0) {
+    return (
+      <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
+        {filter}
+        <p className="muted">No {BID_RULE_NAMES[shown!].toLowerCase()} bidding games yet.</p>
+      </CollapsiblePanel>
+    );
+  }
+
   return (
     <>
-      <StatsPanel m={metrics} />
-      <CollapsiblePanel storageId="profile-history" title="History" extra={<span className="count">{total}</span>}>
+      <StatsPanel m={metrics} filter={filter} />
+      <CollapsiblePanel
+        storageId="profile-history"
+        title={shown ? `History: ${BID_RULE_NAMES[shown].toLowerCase()} bidding` : 'History'}
+        extra={<span className="count">{total}</span>}
+      >
         <ul className="history">
           {games.map((g) => (
             <HistoryRow key={g.gameId} game={g} />
@@ -145,7 +202,7 @@ export function PlayerStats() {
         )}
         {games.length < total && (
           <p className="actions spaced">
-            <button type="button" onClick={() => void loadMore()} disabled={more.busy}>
+            <button type="button" onClick={() => void loadMore()} disabled={more.busy || rule !== shown}>
               {more.busy ? 'Loading…' : 'Load more'}
             </button>
           </p>
@@ -169,7 +226,44 @@ function Tile({ label, value, sub, explain }: { label: string; value: string; su
   );
 }
 
-function StatsPanel({ m }: { m: PlayerMetrics }) {
+/** Which games the stats and history cover: all, or one bid rule's. */
+function RuleFilter({
+  value,
+  onChange,
+  busy,
+  error,
+}: {
+  value: BidRule | null;
+  onChange(rule: BidRule | null): void;
+  busy: boolean;
+  error: string | null;
+}) {
+  return (
+    <>
+      <fieldset className="toggle stat-filter" aria-busy={busy}>
+        <legend>Games</legend>
+        {RULE_FILTERS.map((r) => (
+          <button
+            key={r ?? 'all'}
+            type="button"
+            aria-pressed={value === r}
+            className={value === r ? 'selected' : undefined}
+            onClick={() => onChange(r)}
+          >
+            {r ? BID_RULE_NAMES[r] : 'All'}
+          </button>
+        ))}
+      </fieldset>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function StatsPanel({ m, filter }: { m: PlayerMetrics; filter: ReactNode }) {
   const perfectBreakdown = Object.entries(m.perfectGamesByRounds)
     .sort(([a], [b]) => Number(b) - Number(a))
     .map(([rounds, n]) => `${rounds} rounds ×${n}`)
@@ -178,6 +272,7 @@ function StatsPanel({ m }: { m: PlayerMetrics }) {
 
   return (
     <CollapsiblePanel storageId={STATS_PANEL} title="Stats">
+      {filter}
       <ul className="stat-grid">
         <Tile
           label="Games played"
@@ -273,7 +368,8 @@ function HistoryRow({ game: g }: { game: GameResultEntry }) {
         </span>
       </div>
       <p className="muted history-meta">
-        {plural(g.playerCount, 'player')} · {g.roundsPlayed} of {plural(g.roundCount, 'round')} · {played}
+        {plural(g.playerCount, 'player')} · {g.roundsPlayed} of {plural(g.roundCount, 'round')} · {BID_RULE_NAMES[g.bidRule]} ·{' '}
+        {played}
       </p>
       <p className="history-bids">
         {exact} exact · {overbid} overbid · {underbid} underbid

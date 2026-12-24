@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
 import { Link, useParams } from 'react-router';
-import { SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
+import { BID_RULE_NAMES, SUITS, type Card as CardData, type PlayEntry, type Suit } from '../api/types';
 import { Card, CardBack, SUIT_NAMES, SUIT_SYMBOLS, cardKey, cardLabel } from '../components/Card';
 import { useToast } from '../components/Toast';
 import { MotionContext, useCountUp, useEnter, usePresence } from '../hooks/motion';
@@ -243,6 +243,9 @@ function Board({ game, connected }: { game: GameView; connected: boolean }) {
   const positions = new Map(order.map(({ seat, pos }) => [seat.userId, pos]));
   const mySeat = game.isSpectator ? null : (game.seats.find((s) => s.userId === me) ?? null);
   const bidTotal = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
+  // Blind bids are taken: only who has bid is known, not the total.
+  const blindBidding = game.bidRule === 'blind' && game.stage === 'bidding';
+  const bidsIn = game.seats.filter((s) => s.hasBid).length;
   // The card just sent, until the server answers (a new prompt, or an error re-enabling the hand).
   const [sent, setSent] = useState<SentCard | null>(null);
   // While the server has not answered the play_request it was sent for, your card is already on
@@ -294,9 +297,15 @@ function Board({ game, connected }: { game: GameView; connected: boolean }) {
             <span>
               Round <strong>{game.roundNumber}</strong> of {game.roundCount}
             </span>
-            <span>
-              Bids <strong>{bidTotal}</strong> / {game.roundNumber} trick{game.roundNumber === 1 ? '' : 's'}
-            </span>
+            {blindBidding ? (
+              <span>
+                Bids in <strong>{bidsIn}</strong> / {game.seats.length}
+              </span>
+            ) : (
+              <span>
+                Bids <strong>{bidTotal}</strong> / {game.roundNumber} trick{game.roundNumber === 1 ? '' : 's'}
+              </span>
+            )}
           </div>
           <div className="game-bar-end">
             {game.isSpectator && <span className="badge">Spectating</span>}
@@ -329,7 +338,15 @@ function Board({ game, connected }: { game: GameView; connected: boolean }) {
               isDealer={seat.userId === game.dealerId}
               isTurn={seat.userId === turnId}
               wonTrick={seat.userId === wonBy}
-              bidDeadline={game.bidTurn?.userId === seat.userId ? game.bidTurn.deadline : null}
+              bidDeadline={
+                blindBidding
+                  ? seat.hasBid
+                    ? null
+                    : game.bidDeadline
+                  : game.bidTurn?.userId === seat.userId
+                    ? game.bidTurn.deadline
+                    : null
+              }
             />
           ))}
         </ol>
@@ -416,7 +433,7 @@ function GameMenu({
       >
         {(close) => (
           <>
-            <p className="menu-info">{game.bidRule === 'uneven' ? 'Uneven bidding' : 'Open bidding'}</p>
+            <p className="menu-info">{BID_RULE_NAMES[game.bidRule]} bidding</p>
             {n > 0 && (
               <button type="button" className="ghost" onClick={() => {
                   close();
@@ -621,7 +638,7 @@ function Seat({
   isDealer: boolean;
   isTurn: boolean;
   wonTrick: boolean;
-  /** When the server bids for this player, while it is their turn to bid. */
+  /** When the server bids for this player, while it is their turn to bid (under blind bidding, until they bid). */
   bidDeadline: string | null;
 }) {
   const cls = ['seat', isMe && 'you', isTurn && 'turn', !seat.connected && 'away'].filter(Boolean).join(' ');
@@ -645,7 +662,9 @@ function Seat({
         )}
       </span>
       <span className="seat-name">{isMe ? 'You' : seat.displayName}</span>
-      {seat.bid === null ? (
+      {seat.bid === null && seat.hasBid ? (
+        <BidPlaced />
+      ) : seat.bid === null ? (
         <span className="seat-bid pending">
           Bid <span aria-hidden="true">?</span>
           <span className="visually-hidden">not placed yet</span>
@@ -656,6 +675,17 @@ function Seat({
       {bidDeadline && <BidClock key={bidDeadline} deadline={bidDeadline} />}
       {!seat.connected && <Disconnected deadline={seat.reconnectDeadline} compact />}
     </li>
+  );
+}
+
+/** Blind bidding: they have bid; the number is shown when every bid is in. Pops in like the bid chip. */
+function BidPlaced() {
+  const enter = useEnter();
+  return (
+    <span className={enter ? 'seat-bid chip placed in' : 'seat-bid chip placed'}>
+      Bid <span aria-hidden="true">✓</span>
+      <span className="visually-hidden">placed, hidden until everyone has bid</span>
+    </span>
   );
 }
 
@@ -1030,8 +1060,13 @@ function statusLine(game: GameView, me: string, turnId: string | null): string {
   switch (game.stage) {
     case 'choosing_trump':
       return game.dealerId === me ? 'Choose the trump suit.' : `Waiting for ${name(game.dealerId)} to choose trump.`;
-    case 'bidding':
-      return turnId === me ? 'Your bid.' : `Waiting for ${name(turnId)} to bid.`;
+    case 'bidding': {
+      if (game.bidRule !== 'blind') return turnId === me ? 'Your bid.' : `Waiting for ${name(turnId)} to bid.`;
+      const waiting = game.seats.filter((s) => !s.hasBid);
+      if (waiting.some((s) => s.userId === me)) return 'Your bid. No one sees the bids until everyone has bid.';
+      if (waiting.length === 1) return `Waiting for ${name(waiting[0].userId)} to bid.`;
+      return `Waiting for ${waiting.length} players to bid.`;
+    }
     case 'deciding':
       return 'Only two players are left. Waiting to hear whether the game goes on.';
     case 'playing': {
@@ -1089,6 +1124,9 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
   const blocked = options.filter((b) => !allowed.has(b));
   const soFar = game.seats.reduce((sum, s) => sum + (s.bid ?? 0), 0);
   const placed = game.seats.filter((s) => s.bid !== null).length;
+  const blind = game.bidRule === 'blind';
+  // Under blind bidding one deadline for everyone; otherwise this player's own turn.
+  const deadline = blind ? game.bidDeadline : game.bidTurn?.userId === me ? game.bidTurn.deadline : null;
   const bid = (b: number) => {
     setSent(b);
     placeBid(b);
@@ -1099,7 +1137,9 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
         How many tricks will you win?
       </p>
       <p className="muted bid-context">
-        {placed === 0 ? 'You bid first.' : `Bids so far: ${soFar}.`} {tricks} trick{tricks === 1 ? '' : 's'} this round.
+        {/* Blind: the status line already says the bids are hidden; only the trick count here. */}
+        {blind ? '' : placed === 0 ? 'You bid first. ' : `Bids so far: ${soFar}. `}
+        {tricks} trick{tricks === 1 ? '' : 's'} this round.
       </p>
       <div className="bid-grid" role="group" aria-labelledby="bid-title">
         {options.map((b) => (
@@ -1116,9 +1156,7 @@ function BidPicker({ game, allowedBids }: { game: GameView; allowedBids: number[
           </button>
         ))}
       </div>
-      {game.bidTurn && game.bidTurn.userId === me && (
-        <BidCountdown key={game.bidTurn.deadline} deadline={game.bidTurn.deadline} autoBid={allowed.has(0) ? 0 : 1} />
-      )}
+      {deadline && <BidCountdown key={deadline} deadline={deadline} autoBid={allowed.has(0) ? 0 : 1} />}
       {blocked.length > 0 && (
         <p className="muted" id="bid-blocked">
           Uneven bidding: you can't bid {blocked.join(' or ')}, because the total would equal the {tricks} trick

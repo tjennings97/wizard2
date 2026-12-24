@@ -94,6 +94,48 @@ describe('Round bidding', () => {
   });
 });
 
+describe('Round blind bidding', () => {
+  it('takes bids in any order, with no current bidder', () => {
+    const r = makeRound({ bidRule: 'blind' });
+    expect(r.isBlind).toBe(true);
+    expect(r.currentBidderId).toBeNull();
+    r.recordBid('a', 2); // the dealer first
+    r.recordBid('c', 0);
+    expect(r.pendingBidders).toEqual(['b']);
+    expect(r.hasBid('a')).toBe(true);
+    expect(r.hasBid('b')).toBe(false);
+    r.recordBid('b', 1);
+    expect(r.allBidsPlaced).toBe(true);
+    expect(r.pendingBidders).toEqual([]);
+  });
+
+  it('offers every bid to each player until they have bid, then none: a bid is locked', () => {
+    const r = makeRound({ bidRule: 'blind' });
+    for (const id of SEATS) expect(r.allowedBids(id)).toEqual([0, 1, 2, 3]);
+    r.recordBid('c', 1);
+    expect(r.allowedBids('c')).toEqual([]);
+    expect(() => r.recordBid('c', 2)).toThrow(expect.objectContaining({ code: 'ALREADY_BID' }));
+    expect(r.getBid('c')).toBe(1);
+  });
+
+  it('does not restrict the total: the last bid may make it equal the trick count', () => {
+    const r = makeRound({ bidRule: 'blind' });
+    r.recordBid('b', 1);
+    r.recordBid('c', 1);
+    expect(r.allowedBids('a')).toEqual([0, 1, 2, 3]);
+    r.recordBid('a', 1); // total 3 = tricks
+    expect(r.bidTotal).toBe(3);
+  });
+
+  it('still rejects a bid out of range, and any bid before trump is declared', () => {
+    const r = makeRound({ bidRule: 'blind' });
+    expect(() => r.recordBid('b', 4)).toThrow(expect.objectContaining({ code: 'INVALID_BID' }));
+    const wizard = makeRound({ bidRule: 'blind', trumpCard: Card.wizard() });
+    expect(wizard.allowedBids('b')).toEqual([]);
+    expect(() => wizard.recordBid('b', 1)).toThrow(expect.objectContaining({ code: 'INVALID_PHASE' }));
+  });
+});
+
 describe('Round trump', () => {
   it('suited flip sets trump from the card', () => {
     const r = makeRound({ trumpCard: Card.suited('spades', 10) });

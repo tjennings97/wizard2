@@ -182,3 +182,19 @@ export async function connectReady(url: string, cookie: string): Promise<TestCli
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Waits until game_events holds the game's events through `seq`. Most events are sent before they
+ * are logged (GameService.publish), so a test that has just received one can read the log a
+ * moment too early. Each batch is one insert, and a game's batches are written in order, so
+ * reaching `seq` means everything before it is there too.
+ */
+export async function waitForLog(gameId: string, seq: number, timeoutMs = 2000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const row = (await db('game_events').where({ game_id: gameId }).max('seq as max').first()) as { max: number | null } | undefined;
+    if ((row?.max ?? 0) >= seq) return;
+    if (Date.now() > until) throw new Error(`game_events for ${gameId} did not reach seq ${seq} within ${timeoutMs} ms`);
+    await sleep(10);
+  }
+}

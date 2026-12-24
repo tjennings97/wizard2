@@ -164,10 +164,11 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 **Round selection:** The host selects the number of rounds before starting. The selector shows all valid options from 1 to the computed maximum (`floor(60 / max(3, playerCount))`): a room with fewer than 3 players offers the 3-player maximum of 20, since a game cannot start with fewer. The maximum updates live as players join or leave. Round count is locked when the game starts.
 
-**Bid total rule:** The host selects one of two modes before starting:
+**Bid rule:** The host selects one of three modes before starting:
 
 - **Open bidding:** No restriction on the sum of bids
 - **Uneven bidding (default):** Sum of all bids must differ from trick count by at least 1; enforced on the dealer's bid in every round except round 1
+- **Blind bidding:** Everyone bids at the same time, without seeing other bids, within one shared 2-minute timer; all bids are revealed together once everyone has bid or the time runs out (anyone who has not bid bids 0). No restriction on the sum of bids
 
 **Game start:** Only the host can start the game. The start button is enabled when at least 3 players are in the room. Starting the game transitions the room to In Progress and is irreversible.
 
@@ -195,7 +196,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 
 - Player list and seat order
 - Round count (chosen by host)
-- Bid total rule (open or uneven)
+- Bid rule (open, uneven or blind)
 - Deck type (`standard`; `camelot` as a future option)
 
 **Game lifecycle:**
@@ -265,7 +266,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 - Game player count and round count (for filtering and segmentation)
 - Win rate broken down by player count
 - Average score per round
-- Perfect game flag: bid exactly correct every round; perfect games are also counted by the game's round count, so an 8-round perfect game is told apart from a 20-round one
+- Perfect game flag: bid exactly correct every round of a full-length game (the most rounds for the players at the start: 20 for 3 players, 15 for 4, down to 6 for 9 or 10) in which nobody quit or timed out. A game the host shortened never counts, and neither does one where any player dropped, like a perfect game in baseball lost to a teammate's error (decided 2026-12-21). Perfect games are also counted by the game's round count, so an 8-round perfect game (7 players) is told apart from a 20-round one (3 players)
 
 * Game result flag: complete / incomplete, with drop reason (player quit, player timeout, 2-player mutual end, server restart, time limit) and player count at time of drop when incomplete
 
@@ -274,7 +275,7 @@ The lobby is the default landing page for authenticated users. It displays all a
 - A **scored round** is a `round_players` row. Rounds voided by a player drop and re-dealt are never written, so they never count.
 - Only **games that have ended** count (the player has a `game_results` row). The rounds of a game still in progress are counted once it ends.
 - A **completed game** is one where the player's outcome is win or loss. An **incomplete** game is any other.
-- **Win rate, average score and perfect games use completed games only.** Incomplete games are counted (games played, incomplete total) and listed in history, but do not affect these figures, so a server restart, a time-limit game or another player quitting never lowers anyone's win rate. A game that reaches the 3-hour limit is incomplete however many rounds it played.
+- **Win rate, average score and perfect games use completed games only.** Perfect games are narrower still: full length, with nobody dropping out (see the perfect game flag above). Incomplete games are counted (games played, incomplete total) and listed in history, but do not affect these figures, so a server restart, a time-limit game or another player quitting never lowers anyone's win rate. A game that reaches the 3-hour limit is incomplete however many rounds it played.
 - **Round-based figures use every scored round,** including rounds from games that later ended incomplete: bid accuracy, overbid and underbid rates, average bid error, average score per round, total tricks won.
 - **Co-winners** (tied top score) each record a win.
 - **Win rate by player count** uses the player count when the game started.
@@ -299,6 +300,8 @@ All discrete game events are stored in an append-only `game_events` table with t
 | `created_at` | Server timestamp |
 
 The JSONB payload for each event type captures: player hand at time of action, all bids placed (for bid events and card play events), tricks won per player so far, trump suit, round and trick number, seat/play-order position, and the action taken. Trump declaration events capture the dealer's hand and declared suit. Trick completion events flag winning card type (Wizard / trump / suited / Jester).
+
+**Filter by bid rule:** The profile's stats and history can be narrowed to the games played under one bid rule (open, uneven or blind) or show every game (the default). Every metric above is then calculated over those games only (`?bid_rule=` on both endpoints).
 
 **Access:** Player history and metrics are scoped to the authenticated user and shown on their profile (`GET /users/me/metrics`, `GET /users/me/history`). Players cannot see other players' metrics, and admins have no metrics view. A full analytics dashboard (charts, score trends, round-by-round detail for a past game) is deferred to a future release; raw data is collected now.
 

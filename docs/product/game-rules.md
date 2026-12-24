@@ -63,24 +63,27 @@ After dealing, the top card of the remaining deck is flipped face-up to determin
 
 After trump is determined, players bid the number of tricks they expect to win that round. Bidding happens before any cards are played.
 
-**Order:** Bidding begins with the player to the left of the dealer and proceeds clockwise. The dealer bids last.
+**Order:** Bidding begins with the player to the left of the dealer and proceeds clockwise. The dealer bids last. Under blind bidding (below) there is no order: everyone bids at the same time.
 
 **Valid bids:** Any integer from 0 to the number of cards in hand (which equals the round number). A bid of 0 means the player intends to win no tricks.
 
-**Bid total rule (host-configurable):** The host selects one of two modes before the game begins:
+**Bid rule (host-configurable):** The host selects one of three modes before the game begins:
 
 - **Open bidding:** No restriction on the sum of all bids. The total may equal, exceed, or fall short of the available trick count.
 - **Uneven bidding (default):** In every round except the first, the sum of all bids must differ from the number of available tricks by at least 1. Round 1 (one trick) is exempt: bids there are unrestricted, as under open bidding. A round re-dealt after a player drop keeps its round number, so a re-dealt round 1 is still exempt. The last player to bid (the dealer) is subject to this constraint and will be blocked from placing a bid that would make the total equal the trick count. All other players bid freely.
+- **Blind bidding:** Every player gets their hand and bids at the same time, in any order, without seeing anyone else's bid. Everyone shares one 2-minute bid timer. While bids are being taken, players and spectators see who has bid but not what. When the last bid is in, or the 2 minutes run out (whichever comes first), all bids are revealed at the same moment. The sum of bids is not restricted, as under open bidding.
 
 The selected mode is visible to all players in the room before and during the game.
 
-**Bid visibility:** Once placed, each player's bid is visible to all players and spectators for the remainder of the round. The running bid total is displayed so players can see whether tricks are over- or under-subscribed before they bid.
+**Bid visibility:** Once placed, each player's bid is visible to all players and spectators for the remainder of the round. The running bid total is displayed so players can see whether tricks are over- or under-subscribed before they bid. Under blind bidding a bid is visible only to the player who placed it until every bid is in; then all bids are shown at once.
 
-**Bidding position recorded:** Each player's position in the bidding order (1st, 2nd, … last) is recorded per round for game history and bot training.
+**Bidding position recorded:** Each player's position in the bidding order (1st, 2nd, … last) is recorded per round for game history and bot training. Under blind bidding the event log records the order in which bids arrived instead.
 
 **Bid locked:** A bid cannot be changed after it is submitted.
 
 **Bid timer:** Each player has 2 minutes to bid from the moment it is their turn; the countdown shows on their seat for everyone and under their bid buttons. If time runs out, the server bids for them: **0**, or **1** when 0 is the dealer's forbidden bid under uneven bidding. The timer runs whether or not the player is connected, separately from the 2-minute reconnection window, and a round re-dealt after a player drop starts a fresh turn. The first bidder of each new round gets 5 seconds more, the time the round summary is on screen. Declaring trump and playing cards have no timer.
+
+Under blind bidding the 2 minutes start for everyone at once, when trump is settled (after the dealer declares it, if a Wizard was turned up), and every player gets the extra 5 seconds after a scored round. The countdown shows on the seat of each player who has not bid yet. When it runs out, the server bids **0** for each of them, then reveals all bids. A round re-dealt after a player drop throws away the bids already placed and starts a fresh 2 minutes for everyone.
 
 ## Trick-Taking Phase
 

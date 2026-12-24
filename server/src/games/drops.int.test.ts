@@ -2,7 +2,7 @@ import { db } from '../db/knex';
 import { Card, Deck, type DeckFactory } from '../engine';
 import { abandonInProgressGames } from './queries';
 import { getHistory } from '../stats/queries';
-import { connect, connectReady, createUser, resetDb, sleep, startServer, type TestClient, type TestUser, jsonApi } from '../test/helpers';
+import { connect, connectReady, createUser, resetDb, sleep, startServer, waitForLog, type TestClient, type TestUser, jsonApi } from '../test/helpers';
 
 /**
  * Disconnects, reconnects with replay, quits, timeouts, player drops, the game time limit and the
@@ -193,6 +193,7 @@ describe('disconnect and reconnect', () => {
     // Nothing replayed carries a hand.
     expect(JSON.stringify(replayed.slice(1, 4).map((e) => e.payload))).not.toContain('"hand"');
 
+    await waitForLog(t.gameId, 7);
     const rows = await db('game_events').where({ game_id: t.gameId }).whereIn('seq', [5, 7]).orderBy('seq');
     expect(rows.map((r) => [r.event, r.event_type, r.actor_user_id])).toEqual([
       ['player_disconnected', 'player_disconnected', t.players[2].id],
@@ -396,6 +397,7 @@ describe('a drop to two players', () => {
       ].sort(),
     );
     expect((await db('rooms').where({ id: t.roomId }).first()).state).toBe('completing');
+    await waitForLog(t.gameId, (await host.waitFor('game_over')).seq);
     const logged = await db('game_events').where({ game_id: t.gameId, event: 'game_over' }).first();
     expect(logged).toMatchObject({ event_type: 'game_completed' });
     expect(logged.payload).toMatchObject({ status: 'incomplete', dropReason: 'mutual_end', winners: [] });

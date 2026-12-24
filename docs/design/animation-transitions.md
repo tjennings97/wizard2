@@ -199,6 +199,12 @@ On `bid_placed` for the current player (unicast confirmed):
 2. Chip background: `--bg-elevated` with gold border.
 3. If uneven rule active and player submitted the forbidden number: this never fires — `invalid_bid_error` fires instead (toast + re-enable picker).
 
+### Blind bids
+
+- On `blind_bid_placed`, the seat's dashed "Bid ✓" chip bounces in the same way (`chip-in`); on `blind_bid_confirmed` your own seat shows your bid chip.
+- On `all_bids_placed` every seat's bid chip bounces in at the same moment: no stagger and no seat-by-seat order.
+- Nothing animates when the state is restored from `state_snapshot` (as everywhere).
+
 ## Implementation Notes
 
 **Use CSS over JS for everything possible.** The timing token variables, keyframes, and class-toggled transitions above are all CSS. JS is only needed where DOM coordinates are required (card travel path in `card_played`, using `getBoundingClientRect`) or where an animation must be driven by a timer synced to the server (disconnect countdown, round end countdown).

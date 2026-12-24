@@ -7,7 +7,13 @@ import { EngineError } from './errors';
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 10;
 
-export type BidRule = 'open' | 'uneven';
+/**
+ * How bids are taken. `open` and `uneven`: in turn, left of the dealer first, each bid seen as it is
+ * placed (`uneven` also stops the dealer making the total equal the trick count, from round 2).
+ * `blind`: everyone bids at once, in any order, and no one sees another bid until all are in.
+ */
+export type BidRule = 'open' | 'uneven' | 'blind';
+export const BID_RULES: readonly BidRule[] = ['open', 'uneven', 'blind'];
 /** How trump was set. Null when there is no trump this round. */
 export type TrumpSource = 'flip' | 'declaration' | null;
 

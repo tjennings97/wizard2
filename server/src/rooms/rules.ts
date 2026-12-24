@@ -14,9 +14,13 @@ export const ROOM_TIMEOUT_MS = 10 * 60 * 1000;
 /** A host of an open room who has no connected socket this long loses the host role. */
 export const HOST_AWAY_MS = 120 * 1000;
 
+import type { BidRule } from '../engine/rules';
+
+/** The bid rules a room can be set to: the engine's. */
+export { BID_RULES, type BidRule } from '../engine/rules';
+
 export type RoomState = 'open' | 'in_progress' | 'completing' | 'closed';
 export type MemberRole = 'player' | 'spectator';
-export type BidRule = 'open' | 'uneven';
 export type DeckType = 'standard';
 export type RoomClosedReason = 'inactivity' | 'game_finished' | 'empty' | 'host_closed';
 
@@ -27,7 +31,6 @@ export interface RoomConfig {
   deckType: DeckType;
 }
 
-export const BID_RULES: readonly BidRule[] = ['open', 'uneven'];
 export const DECK_TYPES: readonly DeckType[] = ['standard'];
 export const MEMBER_ROLES: readonly MemberRole[] = ['player', 'spectator'];
 
@@ -45,8 +48,11 @@ export function maxRounds(playerCount: number, deckSize: number = STANDARD_DECK_
   return Math.floor(deckSize / Math.max(MIN_PLAYERS_TO_START, playerCount));
 }
 
+/** A new room's bid rule. */
+export const DEFAULT_BID_RULE: BidRule = 'uneven';
+
 export function defaultConfig(playerCount: number): RoomConfig {
-  return { roundCount: maxRounds(playerCount), bidRule: 'uneven', deckType: 'standard' };
+  return { roundCount: maxRounds(playerCount), bidRule: DEFAULT_BID_RULE, deckType: 'standard' };
 }
 
 /**

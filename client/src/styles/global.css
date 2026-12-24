@@ -1043,6 +1043,18 @@ button.avatar-tile:disabled {
 .toggle button.selected:focus-visible {
   box-shadow: inset 0 0 0 3px currentColor;
 }
+/* The profile's stats filter: four choices in one row, down to a 375px phone. Buttons share the
+   width equally and drop the usual 20px side padding, which would push the last one out of the box. */
+.toggle.stat-filter {
+  gap: 4px;
+  margin-bottom: var(--space-6);
+}
+.toggle.stat-filter button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 4px;
+  letter-spacing: 0.02em;
+}
 
 /* --- Admin (pages/Admin.tsx) ---------------------------------------------------------------
  * Data tables: each row is a stacked card on phones, a normal table from 640px. */
@@ -2351,6 +2363,11 @@ button.bid-num.selected:disabled {
 }
 .seat-bid.chip.in {
   animation: chip-in var(--duration-normal) var(--ease-spring) both;
+}
+/* Blind bidding: a bid is in but not shown yet. */
+.seat-bid.chip.placed {
+  border-style: dashed;
+  color: var(--text-secondary);
 }
 @keyframes chip-in {
   0% {

@@ -119,7 +119,8 @@ export const AUTO_PLAY_MS = 1500;
 /**
  * How long a player has to bid. At the deadline the server bids for them: 0, or 1 when 0 is the
  * dealer's forbidden bid under uneven bidding. It keeps running while they are away, separately
- * from the reconnection window. Declaring trump and playing cards have no timer.
+ * from the reconnection window. Under blind bidding it is one deadline for everyone at once.
+ * Declaring trump and playing cards have no timer.
  */
 export const BID_TIME_MS = 2 * 60 * 1000;
 
@@ -155,8 +156,10 @@ export interface SpectatorEntry {
 export type SnapshotView = Omit<GameStateView, 'players'> & {
   players: (GameStateView['players'][number] & { reconnectDeadline: string | null })[];
   spectators: SpectatorEntry[];
-  /** Whose bid it is and when the server bids for them; null outside bidding. */
+  /** Whose bid it is and when the server bids for them; null outside bidding and under blind bidding. */
   bidTurn: { userId: string; deadline: string } | null;
+  /** Under blind bidding, while bids are being taken: when the server bids 0 for everyone who has not bid. Null otherwise. */
+  bidDeadline: string | null;
 };
 
 /** A reconnect that missed more events than this gets the state_snapshot without the replay. */
@@ -223,10 +226,17 @@ class LiveGame {
   readonly spectatorsAway = new Map<string, NodeJS.Timeout>();
   /** Plays the current player's last card for them (scheduleAutoPlay); null when none is due. */
   autoPlayTimer: NodeJS.Timeout | null = null;
-  /** The bidding turn in progress and its deadline (startBidTurn); null outside bidding. */
-  bidTurn: { userId: string; deadline: Date; timer: NodeJS.Timeout | null } | null = null;
-  /** The last bid placed for a player whose time ran out, so their own bid arriving just after is dropped quietly. */
-  lastAutoBid: { userId: string; at: number } | null = null;
+  /**
+   * The bidding turn in progress and its deadline (startBidTurn), or under blind bidding the one
+   * deadline everyone bids by (startBlindBidding: `userId` null); null outside bidding.
+   */
+  bidTurn: { userId: string | null; deadline: Date; timer: NodeJS.Timeout | null } | null = null;
+  /**
+   * When a bid was last placed for each player whose time ran out, so their own bid arriving just
+   * after is dropped quietly. Several at once under blind bidding. Cleared when a round is dealt
+   * (openRound), so the grace never hides an error about a later round's bid.
+   */
+  readonly autoBidAt = new Map<string, number>();
   limitTimer: NodeJS.Timeout | null = null;
 
   constructor(readonly game: Game) {}
@@ -675,14 +685,14 @@ export class GameService {
         return;
       }
       const round = game.currentRound!;
-      const turn = this.startBidTurn(live);
+      const bidding = this.openBidding(live);
       await this.publish(live, ctx, [
         {
           to: 'room',
           event: 'trump_revealed',
           payload: {
             ...trumpRevealedPayload(round.roundNumber, round.trumpSuit, round.trumpCard?.toData() ?? null, round.trumpSource),
-            bid_turn: turn,
+            ...bidding.fields,
           },
           log: {
             eventType: 'trump_declared',
@@ -690,7 +700,7 @@ export class GameService {
             context: { dealerUserId: userId, declaredSuit: round.trumpSuit, dealerHand, roundNumber: round.roundNumber, scoresBeforeRound },
           },
         },
-        this.bidRequest(live),
+        ...bidding.requests,
       ]);
     }));
   }
@@ -702,13 +712,19 @@ export class GameService {
 
   /**
    * A bid: the player's own place_bid, or the one the server places when their time runs out
-   * (startBidTurn, `autoBid`). Runs in the game's queue. Starts the next bidder's turn, or ends
-   * bidding (all_bids_placed, the first play_request).
+   * (startBidTurn / startBlindBidding, `autoBid`). Runs in the game's queue. Starts the next
+   * bidder's turn, or ends bidding (all_bids_placed, the first play_request).
+   *
+   * Under blind bidding the room is told only that the player has bid (blind_bid_placed, no number)
+   * and the bidder alone gets their bid back (blind_bid_confirmed); every bid is revealed at once in
+   * all_bids_placed.
    */
   private async applyBid(live: LiveGame, ctx: ActionContext & { userId: string }, bid: unknown, autoBid: boolean): Promise<void> {
     const { userId } = ctx;
     const game = live.game;
-    const priorBids = bidsSoFar(game).map((b) => ({ playerId: b.player_id, bid: b.bid }));
+    const blind = game.config.bidRule === 'blind';
+    // What the bidder could see when they bid: nobody else's bid under blind bidding.
+    const priorBids = blind ? [] : bidsSoFar(game).map((b) => ({ playerId: b.player_id, bid: b.bid }));
     const handAtBid = game.getPlayer(userId).hand.map((c) => c.toData());
     const scoresBeforeBid = game.scores;
 
@@ -724,41 +740,54 @@ export class GameService {
       }
       // Their own bid, just after their time ran out and one was placed for them: that bid stands,
       // and an error now would only confuse them.
-      const late = live.lastAutoBid;
+      const late = live.autoBidAt.get(userId);
       const tooLate = err.code === 'ALREADY_BID' || err.code === 'NOT_YOUR_TURN' || err.code === 'INVALID_PHASE';
-      if (tooLate && late?.userId === userId && Date.now() - late.at < LATE_BID_GRACE_MS) return;
+      if (tooLate && late !== undefined && Date.now() - late < LATE_BID_GRACE_MS) return;
       await this.publish(live, ctx, [
         { to: 'user', userId, event: 'invalid_bid_error', payload: invalidBidPayload(game, userId, err.code, playerReason(game, userId, err.code, err.message)) },
       ]);
       return;
     }
-    if (autoBid) live.lastAutoBid = { userId, at: Date.now() };
+    if (autoBid) live.autoBidAt.set(userId, Date.now());
 
     const round = game.currentRound!;
-    const turn = result.biddingComplete ? this.clearBidTurn(live) : this.startBidTurn(live);
-    const out: Outbound[] = [
-      {
+    // The log keeps the bid either way (game_events.payload is never sent); under blind bidding the
+    // broadcast does not carry it.
+    const context = {
+      playerId: userId,
+      bid: result.bid,
+      autoBid,
+      bidRule: game.config.bidRule,
+      // Under blind bidding: the order the bids came in, not a seat-based turn.
+      bidPosition: blind ? round.bidOrder.length - round.pendingBidders.length : result.bidPosition,
+      handAtBid,
+      trumpSuit: round.trumpSuit,
+      trumpSource: round.trumpSource,
+      priorBids,
+      roundNumber: round.roundNumber,
+      scoresBeforeBid,
+    };
+    const out: Outbound[] = [];
+    if (blind) {
+      if (result.biddingComplete) this.clearBidTurn(live);
+      out.push(
+        {
+          to: 'room',
+          event: 'blind_bid_placed',
+          payload: { player_id: userId, auto_bid: autoBid },
+          log: { eventType: 'bid_placed', actorUserId: userId, context },
+        },
+        { to: 'user', userId, event: 'blind_bid_confirmed', payload: { player_id: userId, bid: result.bid, auto_bid: autoBid } },
+      );
+    } else {
+      const turn = result.biddingComplete ? this.clearBidTurn(live) : this.startBidTurn(live);
+      out.push({
         to: 'room',
         event: 'bid_placed',
         payload: { player_id: userId, bid: result.bid, auto_bid: autoBid, bid_turn: turn },
-        log: {
-          eventType: 'bid_placed',
-          actorUserId: userId,
-          context: {
-            playerId: userId,
-            bid: result.bid,
-            autoBid,
-            bidPosition: result.bidPosition,
-            handAtBid,
-            trumpSuit: round.trumpSuit,
-            trumpSource: round.trumpSource,
-            priorBids,
-            roundNumber: round.roundNumber,
-            scoresBeforeBid,
-          },
-        },
-      },
-    ];
+        log: { eventType: 'bid_placed', actorUserId: userId, context },
+      });
+    }
     if (result.biddingComplete) {
       const bids = bidsSoFar(game);
       out.push({
@@ -777,11 +806,62 @@ export class GameService {
         },
       });
       out.push(this.playRequest(game));
-    } else {
+    } else if (!blind) {
       out.push(this.bidRequest(live));
     }
     await this.publish(live, ctx, out);
     this.scheduleAutoPlay(live);
+  }
+
+  /**
+   * Starts the round's bidding once trump is settled: the first bidder's turn, or under blind
+   * bidding everyone's at once. `fields` go into trump_revealed (bid_turn, bid_deadline); `requests`
+   * are the bid_request(s) that follow it. `extraMs` as in startBidTurn.
+   */
+  private openBidding(live: LiveGame, extraMs = 0): { fields: { bid_turn: { player_id: string; deadline: string } | null; bid_deadline: string | null }; requests: Outbound[] } {
+    if (live.game.config.bidRule === 'blind') {
+      const deadline = this.startBlindBidding(live, extraMs);
+      return { fields: { bid_turn: null, bid_deadline: deadline }, requests: this.blindBidRequests(live) };
+    }
+    return { fields: { bid_turn: this.startBidTurn(live, extraMs), bid_deadline: null }, requests: [this.bidRequest(live)] };
+  }
+
+  /**
+   * Starts blind bidding: one deadline for every player, after which the server bids 0 for each
+   * one who has not bid (one at a time, in bidding order, the last of which reveals the bids).
+   * Replaces any earlier timer. Returns the deadline (ISO-8601) for trump_revealed.
+   */
+  private startBlindBidding(live: LiveGame, extraMs = 0): string {
+    this.clearBidTurn(live);
+    const ms = this.bidTimeMs + extraMs;
+    const turn: NonNullable<LiveGame['bidTurn']> = { userId: null, deadline: new Date(Date.now() + ms), timer: null };
+    turn.timer = setTimeout(() => {
+      this.runTimer(live, 'auto-bid', async () => {
+        const round = live.game.currentRound;
+        if (live.bidTurn !== turn || live.ended || live.game.phase !== 'bidding' || !round?.isBlind) return;
+        for (const userId of round.pendingBidders) {
+          // A bid that failed (not expected) reopens bidding; stop here rather than bid on into it.
+          if (live.bidTurn !== turn) return;
+          const ctx = { userId, traceId: null };
+          logger.info({ ...this.logFields(live, ctx), bid: 0, event: 'game.auto_bid' }, 'bid time ran out');
+          await this.applyBid(live, ctx, 0, true);
+        }
+      });
+    }, ms);
+    turn.timer.unref();
+    live.bidTurn = turn;
+    return turn.deadline.toISOString();
+  }
+
+  /** bid_request to each player who has not bid yet under blind bidding, with the shared deadline. */
+  private blindBidRequests(live: LiveGame): Outbound[] {
+    const deadline = this.bidDeadline(live);
+    return live.game.currentRound!.pendingBidders.map((userId): Outbound => ({
+      to: 'user',
+      userId,
+      event: 'bid_request',
+      payload: { ...bidRequestPayload(live.game, userId), deadline },
+    }));
   }
 
   /**
@@ -817,12 +897,18 @@ export class GameService {
   }
 
   /**
-   * The automatic bid could not be placed (not expected). Give the bidder a fresh turn rather than
-   * leave the game waiting with the clock at 0:00: a new deadline, sent to them in bid_request.
+   * The automatic bid could not be placed (not expected). Give the bidder (under blind bidding,
+   * everyone who has not bid) a fresh 2 minutes rather than leave the game waiting with the clock
+   * at 0:00: the new deadline goes to everyone in bid_timer_restarted, then bid_request(s).
    */
   private async reopenBidTurn(live: LiveGame, ctx: ActionContext): Promise<void> {
-    this.startBidTurn(live);
-    await this.publish(live, ctx, [this.bidRequest(live)]);
+    const bidding = this.openBidding(live);
+    // Everyone's countdown still shows the old deadline (0:00): tell every player and spectator the
+    // new one. Sent to each user rather than broadcast, so it is not logged (no event type for it);
+    // a client that misses it gets the deadline in its next state_snapshot.
+    const watchers = [...live.game.activePlayers.map((p) => p.id), ...live.spectators.keys()];
+    const restarted = watchers.map((userId): Outbound => ({ to: 'user', userId, event: 'bid_timer_restarted', payload: bidding.fields }));
+    await this.publish(live, ctx, [...restarted, ...bidding.requests]);
   }
 
   /** Ends the bidding turn in progress, if any. Returns null (no bid_turn) for payloads. */
@@ -832,9 +918,14 @@ export class GameService {
     return null;
   }
 
-  /** The bid turn as clients may see it: only while the game is actually bidding. */
+  /**
+   * The bid turn (or blind bidding deadline) as clients may see it: only while the game is actually
+   * bidding, and for a turn only while it is still that player's.
+   */
   private bidTurnView(live: LiveGame): boolean {
-    return !!live.bidTurn && !live.ended && live.game.phase === 'bidding' && live.game.currentRound?.currentBidderId === live.bidTurn.userId;
+    const round = live.game.currentRound;
+    if (!live.bidTurn || live.ended || live.game.phase !== 'bidding' || !round) return false;
+    return live.bidTurn.userId === null ? round.isBlind : round.currentBidderId === live.bidTurn.userId;
   }
 
   async playCard(roomId: string, ctx: ActionContext & { userId: string }, card: unknown, idempotencyKey?: unknown): Promise<void> {
@@ -1346,16 +1437,19 @@ export class GameService {
   /**
    * The events that open a dealt round: round_started, hand_dealt to each player, then either
    * trump_selection_request to the dealer (Wizard flipped) or trump_revealed and the first
-   * bid_request (suited card, Jester, or no card left to flip). `holdMs` is added to the first
-   * bidder's time when the client will show the previous round's end first (ROUND_END_HOLD_MS).
+   * bid_request (suited card, Jester, or no card left to flip; to every player under blind
+   * bidding). `holdMs` is added to the first bidder's time (everyone's under blind bidding) when
+   * the client will show the previous round's end first (ROUND_END_HOLD_MS).
    */
   private openRound(live: LiveGame, started: RoundStarted, holdMs = 0): Outbound[] {
     const game = live.game;
     const round = game.currentRound!;
     live.roundStartedAt = new Date();
-    // A re-dealt or new round: any earlier bidding turn is over. Bidding starts below, or after
-    // the dealer declares trump (selectTrump), which has no timer.
+    // A re-dealt or new round: any earlier bidding turn is over, and so is the grace for bids that
+    // arrive late for it. Bidding starts below, or after the dealer declares trump (selectTrump),
+    // which has no timer.
     this.clearBidTurn(live);
+    live.autoBidAt.clear();
     const trumpCard = started.trumpCard?.toData() ?? null;
     const out: Outbound[] = [
       {
@@ -1389,15 +1483,15 @@ export class GameService {
         payload: { player_id: started.dealerId, round_number: started.roundNumber },
       });
     } else {
-      const turn = this.startBidTurn(live, holdMs);
+      const bidding = this.openBidding(live, holdMs);
       out.push(
         {
           to: 'room',
           event: 'trump_revealed',
-          payload: { ...trumpRevealedPayload(started.roundNumber, started.trumpSuit, trumpCard, started.trumpSource), bid_turn: turn },
+          payload: { ...trumpRevealedPayload(started.roundNumber, started.trumpSuit, trumpCard, started.trumpSource), ...bidding.fields },
           log: { eventType: 'trump_revealed', actorUserId: null },
         },
-        this.bidRequest(live),
+        ...bidding.requests,
       );
     }
     return out;
@@ -1409,6 +1503,12 @@ export class GameService {
     if (live.ended) return live.ended;
     if (game.phase === 'awaiting_continue_decision' && live.continueRequest) {
       return { event: 'continue_or_end_request', payload: live.continueRequest };
+    }
+    // Blind bidding has no turns: everyone who has not bid yet is asked.
+    const round = game.currentRound;
+    if (game.phase === 'bidding' && round?.isBlind) {
+      if (!round.pendingBidders.includes(userId)) return null;
+      return { event: 'bid_request', payload: { ...bidRequestPayload(game, userId), deadline: this.bidDeadline(live) } };
     }
     if (game.currentTurnId !== userId) return null;
     if (game.phase === 'trump_declaration') {
@@ -1449,7 +1549,8 @@ export class GameService {
       ...view,
       players: view.players.map((p) => ({ ...p, reconnectDeadline: live.away.get(p.userId)?.deadline.toISOString() ?? null })),
       spectators: [...live.spectators.values()].map((s) => ({ ...s })),
-      bidTurn: this.bidTurnView(live) ? { userId: live.bidTurn!.userId, deadline: live.bidTurn!.deadline.toISOString() } : null,
+      bidTurn: this.bidTurnView(live) && live.bidTurn!.userId !== null ? { userId: live.bidTurn!.userId, deadline: live.bidTurn!.deadline.toISOString() } : null,
+      bidDeadline: this.bidTurnView(live) && live.bidTurn!.userId === null ? live.bidTurn!.deadline.toISOString() : null,
     };
   }
 

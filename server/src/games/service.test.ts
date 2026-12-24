@@ -4,7 +4,7 @@
  * calls); the socket side is a recording notifier. Real sockets and Postgres are covered in
  * drops.int.test.ts.
  */
-import { Card, Deck, EngineError, Game, Player, type DeckFactory } from '../engine';
+import { Card, Deck, EngineError, Game, Player, type BidRule, type DeckFactory } from '../engine';
 import * as queries from './queries';
 import { AUTO_PLAY_MS, BID_TIME_MS, GameService, type GameLifecycle, type GameServiceOptions } from './service';
 import { ROUND_END_HOLD_MS } from '../shared/roundEnd';
@@ -47,7 +47,7 @@ interface Sent {
   seq: number;
 }
 
-function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1, options: GameServiceOptions = {}) {
+function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1, options: GameServiceOptions = {}, bidRule: BidRule = 'open') {
   const sent: Sent[] = [];
   const inRoom = new Set(ids);
   const service = new GameService({ deckFactory, ...options });
@@ -71,7 +71,7 @@ function setup(ids: string[] = ['a', 'b', 'c'], roundCount = 1, options: GameSer
     gameId: 'g1',
     roomId: 'r1',
     players: ids.map((id) => new Player({ id, username: id, displayName: id.toUpperCase(), avatarConfig: DEFAULT_AVATAR, sessionId: null })),
-    config: { roundCount },
+    config: { roundCount, bidRule },
     deckFactory,
   });
   const ctx = (userId: string) => ({ userId, traceId: null });
@@ -510,6 +510,10 @@ describe('the 2-minute bid timer', () => {
     const requests = t.sent.filter((e) => e.to === 'b' && e.event === 'bid_request');
     expect(requests).toHaveLength(2);
     expect(requests[1].payload.deadline).toBe('2026-11-26T12:04:00.000Z');
+    // Everyone's countdown moves to the new deadline.
+    const restarted = t.sent.filter((e) => e.event === 'bid_timer_restarted');
+    expect(restarted.map((e) => e.to).sort()).toEqual(['a', 'b', 'c']);
+    expect(restarted[0].payload).toEqual({ bid_turn: { player_id: 'b', deadline: '2026-11-26T12:04:00.000Z' }, bid_deadline: null });
     await jest.advanceTimersByTimeAsync(BID_TIME_MS);
     expect(t.room('bid_placed')[0].payload).toMatchObject({ player_id: 'b', bid: 0, auto_bid: true });
   });
@@ -533,5 +537,196 @@ describe('the 2-minute bid timer', () => {
     expect(redealt.payload.bid_turn.deadline).toBe('2026-11-26T12:03:00.000Z');
     await jest.advanceTimersByTimeAsync(BID_TIME_MS / 2);
     expect(t.room('bid_placed')).toHaveLength(0);
+  });
+});
+
+describe('blind bidding', () => {
+  const NEVER = 24 * 60 * MIN;
+  const blind = (ids?: string[], roundCount = 1, options: GameServiceOptions = {}) =>
+    setup(ids, roundCount, { autoPlayMs: NEVER, ...options }, 'blind');
+  const to = (t: ReturnType<typeof setup>, userId: string, event: string) => t.sent.filter((e) => e.to === userId && e.event === event);
+
+  it('asks everyone to bid at once, with one shared deadline and no bids so far', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    const [revealed] = t.room('trump_revealed');
+    expect(revealed.payload).toMatchObject({ bid_turn: null, bid_deadline: '2026-11-26T12:02:00.000Z' });
+    for (const id of ['a', 'b', 'c']) {
+      const [request] = to(t, id, 'bid_request');
+      expect(request.payload).toMatchObject({ player_id: id, bids_so_far: [], allowed_bids: [0, 1], deadline: '2026-11-26T12:02:00.000Z' });
+    }
+  });
+
+  it('tells the room only who has bid; the bidder alone gets the number back', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('c'), 1); // not the first seat: any order
+    const [placed] = t.room('blind_bid_placed');
+    expect(placed.payload).toEqual({ player_id: 'c', auto_bid: false });
+    expect(t.room('bid_placed')).toHaveLength(0);
+    expect(to(t, 'c', 'blind_bid_confirmed').map((e) => e.payload)).toEqual([{ player_id: 'c', bid: 1, auto_bid: false }]);
+    expect(to(t, 'b', 'blind_bid_confirmed')).toHaveLength(0);
+
+    // The log keeps the bid for the record, but what is replayed to clients (sentPayload) does not.
+    const row = mocked.insertGameEvents.mock.calls.flatMap(([rows]) => rows).find((r) => r.event === 'blind_bid_placed')!;
+    expect(row).toMatchObject({ eventType: 'bid_placed', sentPayload: { player_id: 'c', auto_bid: false } });
+    expect(row.payload).toMatchObject({ playerId: 'c', bid: 1, bidRule: 'blind', priorBids: [], bidPosition: 1 });
+    expect(JSON.stringify(row.sentPayload)).not.toContain('"bid"');
+  });
+
+  it('keeps bids out of every other view until all are in (players and spectators)', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('c'), 1);
+    const seen: Record<string, unknown> = {};
+    for (const viewer of ['b', 'c', 'spectator']) {
+      await t.service.withView('r1', viewer, (view, _seq, prompt) => {
+        seen[viewer] = {
+          bids: view.players.map((p) => [p.userId, p.bid, p.hasBid]),
+          bidTurn: view.bidTurn,
+          bidDeadline: view.bidDeadline,
+          prompt: prompt?.event ?? null,
+        };
+      });
+    }
+    expect(seen.b).toEqual({
+      bids: [['a', null, false], ['b', null, false], ['c', null, true]],
+      bidTurn: null,
+      bidDeadline: '2026-11-26T12:02:00.000Z',
+      prompt: 'bid_request',
+    });
+    // c sees their own bid and is not asked again.
+    expect(seen.c).toMatchObject({ bids: [['a', null, false], ['b', null, false], ['c', 1, true]], prompt: null });
+    expect(seen.spectator).toMatchObject({ bids: [['a', null, false], ['b', null, false], ['c', null, true]], prompt: null });
+  });
+
+  it('locks a bid: a second one is refused', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('c'), 1);
+    await t.service.placeBid('r1', t.ctx('c'), 0);
+    expect(to(t, 'c', 'invalid_bid_error').map((e) => e.payload.code)).toEqual(['ALREADY_BID']);
+    expect(t.game.currentRound!.getBid('c')).toBe(1);
+  });
+
+  it('reveals every bid at once as soon as the last one is in, and the clock stops', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('a'), 1);
+    await t.service.placeBid('r1', t.ctx('c'), 0);
+    expect(t.room('all_bids_placed')).toHaveLength(0);
+    await t.service.placeBid('r1', t.ctx('b'), 0);
+    const [all] = t.room('all_bids_placed');
+    // Bidding order (left of the dealer first), so the first entry leads the first trick.
+    expect(all.payload.bids).toEqual([
+      { player_id: 'b', bid: 0 },
+      { player_id: 'c', bid: 0 },
+      { player_id: 'a', bid: 1 },
+    ]);
+    expect(to(t, 'b', 'play_request')).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('blind_bid_placed').filter((e) => e.payload.auto_bid)).toHaveLength(0);
+  });
+
+  it('at the deadline bids 0 for everyone who has not bid, then reveals; the total may equal the tricks', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('c'), 1);
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS - 1);
+    expect(t.room('all_bids_placed')).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(t.room('blind_bid_placed').map((e) => e.payload)).toEqual([
+      { player_id: 'c', auto_bid: false },
+      { player_id: 'b', auto_bid: true },
+      { player_id: 'a', auto_bid: true },
+    ]);
+    expect(to(t, 'b', 'blind_bid_confirmed').map((e) => e.payload)).toEqual([{ player_id: 'b', bid: 0, auto_bid: true }]);
+    const [all] = t.room('all_bids_placed');
+    expect(all.payload.bids.map((b: { bid: number }) => b.bid)).toEqual([0, 1, 0]); // total 1 = 1 trick
+  });
+
+  it("drops, without an error, a player's own bid arriving just after the deadline", async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound());
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('all_bids_placed')).toHaveLength(1);
+    await t.service.placeBid('r1', t.ctx('a'), 1);
+    expect(to(t, 'a', 'invalid_bid_error')).toHaveLength(0);
+  });
+
+  it('if an automatic bid fails, restarts the 2 minutes and tells every player and spectator the new deadline', async () => {
+    const t = blind();
+    await t.service.launch(t.game, t.game.startRound(), undefined, [{ userId: 's', displayName: 'S', avatarConfig: DEFAULT_AVATAR }]);
+    await t.service.placeBid('r1', t.ctx('c'), 1);
+    jest.spyOn(t.game, 'placeBid').mockImplementationOnce(() => {
+      throw new EngineError('INVALID_BID', 'refused for the test');
+    });
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('all_bids_placed')).toHaveLength(0);
+    const restarted = t.sent.filter((e) => e.event === 'bid_timer_restarted');
+    expect(restarted.map((e) => e.to).sort()).toEqual(['a', 'b', 'c', 's']);
+    expect(restarted[0].payload).toEqual({ bid_turn: null, bid_deadline: '2026-11-26T12:04:00.000Z' });
+    // Asked again: the two who have not bid, not c.
+    expect(t.sent.filter((e) => e.event === 'bid_request').slice(3).map((e) => [e.to, e.payload.deadline])).toEqual([
+      ['b', '2026-11-26T12:04:00.000Z'],
+      ['a', '2026-11-26T12:04:00.000Z'],
+    ]);
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS);
+    expect(t.room('all_bids_placed')).toHaveLength(1);
+  });
+
+  it("forgets the late-bid grace when the next round is dealt: a repeated bid there is reported", async () => {
+    const t = blind(undefined, 2, { autoPlayMs: AUTO_PLAY_MS });
+    await t.service.launch(t.game, t.game.startRound());
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS); // everyone bid 0 for
+    await jest.advanceTimersByTimeAsync(3 * AUTO_PLAY_MS); // round 1 plays itself; round 2 is dealt
+    expect(t.game.currentRoundNumber).toBe(2);
+    await t.service.placeBid('r1', t.ctx('a'), 1);
+    await t.service.placeBid('r1', t.ctx('a'), 2);
+    expect(to(t, 'a', 'invalid_bid_error').map((e) => e.payload.code)).toEqual(['ALREADY_BID']);
+  });
+
+  it(`gives everyone ${ROUND_END_HOLD_MS / SEC} s more in a round after a scored round`, async () => {
+    const t = blind(undefined, 2, { autoPlayMs: AUTO_PLAY_MS });
+    await t.service.launch(t.game, t.game.startRound());
+    for (const id of ['a', 'b', 'c']) await t.service.placeBid('r1', t.ctx(id), 0);
+    await jest.advanceTimersByTimeAsync(3 * AUTO_PLAY_MS);
+    const [, round2] = t.room('trump_revealed');
+    expect(Date.parse(round2.payload.bid_deadline) - Date.now()).toBe(BID_TIME_MS + ROUND_END_HOLD_MS);
+    for (const id of ['a', 'b', 'c']) expect(to(t, id, 'bid_request').at(-1)!.payload.deadline).toBe(round2.payload.bid_deadline);
+  });
+
+  it('a re-deal after a drop throws out the bids already placed and starts a fresh 2 minutes for everyone', async () => {
+    const t = blind(['a', 'b', 'c', 'd']);
+    await t.service.launch(t.game, t.game.startRound());
+    await t.service.placeBid('r1', t.ctx('b'), 1);
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS / 2);
+    await t.service.userLeft('r1', 'd', 'voluntary', { user_id: 'd', role: 'player', reason: 'voluntary' });
+    const [, redealt] = t.room('trump_revealed');
+    expect(redealt.payload.bid_deadline).toBe('2026-11-26T12:03:00.000Z');
+    expect(t.game.currentRound!.pendingBidders.sort()).toEqual(['a', 'b', 'c']);
+    expect(to(t, 'b', 'bid_request')).toHaveLength(2);
+    // The first deadline passes: nothing.
+    await jest.advanceTimersByTimeAsync(BID_TIME_MS / 2);
+    expect(t.room('blind_bid_placed')).toHaveLength(1);
+  });
+
+  it('a Wizard flip waits for the dealer; the 2 minutes start once trump is declared', async () => {
+    const wizardFlip: DeckFactory = () => stacked([S('hearts', 5), S('spades', 9), S('diamonds', 2), Card.wizard()]);
+    const t = setup(undefined, 1, { autoPlayMs: NEVER, deckFactory: wizardFlip }, 'blind');
+    const g = new Game({
+      gameId: 'g1',
+      roomId: 'r1',
+      players: ['a', 'b', 'c'].map((id) => new Player({ id, username: id, displayName: id.toUpperCase(), avatarConfig: DEFAULT_AVATAR, sessionId: null })),
+      config: { roundCount: 1, bidRule: 'blind' },
+      deckFactory: wizardFlip,
+    });
+    await t.service.launch(g, g.startRound());
+    expect(t.sent.filter((e) => e.event === 'bid_request')).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(5 * MIN);
+    await t.service.selectTrump('r1', t.ctx('a'), 'spades');
+    const [revealed] = t.room('trump_revealed');
+    expect(revealed.payload).toMatchObject({ trump_source: 'declaration', bid_turn: null, bid_deadline: '2026-11-26T12:07:00.000Z' });
+    expect(t.sent.filter((e) => e.event === 'bid_request').map((e) => e.to).sort()).toEqual(['a', 'b', 'c']);
   });
 });

@@ -146,7 +146,7 @@ A player who leaves intentionally (`leave_game`) has quit immediately: `user_lef
 
 **Event flow — room:** Player opens/joins room → joins `room:<id>` → receives `room_snapshot`. Events: `user_joined`, `user_left`, `host_changed`, `chat_message`, `room_config_updated` (rounds, bid rule), `game_starting`.
 
-**Event flow — game:** `game_started`, then per round: `round_started`, `trump_revealed`, `bid_placed`, `all_bids_placed`, `card_played`, `trick_complete`, `round_complete`; finally `game_over` (or `game_abandoned` after a server restart). Player-specific events: `hand_dealt`, `trump_selection_request`, `bid_request`, `play_request`, `state_snapshot`. Event names and payloads are defined in the WebSocket Event Taxonomy.
+**Event flow — game:** `game_started`, then per round: `round_started`, `trump_revealed`, `bid_placed` (or under blind bidding `blind_bid_placed`, which never carries the bid), `all_bids_placed`, `card_played`, `trick_complete`, `round_complete`; finally `game_over` (or `game_abandoned` after a server restart). Player-specific events: `hand_dealt`, `trump_selection_request`, `bid_request`, `play_request`, `state_snapshot`. Event names and payloads are defined in the WebSocket Event Taxonomy.
 
 **Spectator filtering:** Game events sent to the room omit hand data. After each deal, `hand_dealt` is emitted individually to each player socket using `socket.to(socketId).emit(...)`. Spectators never receive a hand payload.
 

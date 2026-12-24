@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
-import { STANDARD_DECK_SIZE } from '../rooms/rules';
+import { DEFAULT_BID_RULE, STANDARD_DECK_SIZE } from '../rooms/rules';
+import type { BidRule } from '../engine/rules';
 import type { AvatarConfig } from '../shared/avatar';
 import {
   isPerfect,
@@ -31,9 +32,11 @@ interface GameRow {
   started_at: Date;
   player_count: number;
   round_count: number;
+  bid_rule: BidRule;
   placement: number | null;
   placement_of: number | null;
   left_early: boolean;
+  everyone_finished: boolean;
   exact: number;
   overbid: number;
   underbid: number;
@@ -41,6 +44,19 @@ interface GameRow {
   tricks_won: number;
   bid_error_sum: number;
 }
+
+/** Which of the user's games to include. Both filters are optional; together they must both match. */
+export interface GameFilter {
+  outcome?: GameOutcome;
+  bidRule?: BidRule;
+}
+
+/**
+ * The game's bid rule: from its game_started event, else the games.state checkpoint, else the
+ * room's stored config. A game with none of them (seeded data) gets what such a room would have
+ * played: the room default (rooms/rules.ts, defaultConfig), uneven.
+ */
+const BID_RULE_SQL = `coalesce(st.payload ->> 'bid_rule', g.state -> 'config' ->> 'bidRule', rm.config ->> 'bid_rule', '${DEFAULT_BID_RULE}')`;
 
 /**
  * One row per game the user has a result in, newest first, with their placement and their scored
@@ -52,7 +68,7 @@ interface GameRow {
  * - placement: rank by final score among the players who finished (win or loss); ties share a
  *   place and the next is skipped. Null for an incomplete result.
  */
-function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameOutcome): Knex.QueryBuilder {
+function gameRows(conn: Knex | Knex.Transaction, userId: string, { outcome, bidRule }: GameFilter = {}): Knex.QueryBuilder {
   const q = conn
     .from('game_results as gr')
     .join('games as g', 'g.id', 'gr.game_id')
@@ -112,6 +128,7 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
                   floor(?::numeric / greatest(pc.player_count, 1))::int) AS round_count`,
         [STANDARD_DECK_SIZE],
       ),
+      conn.raw(`${BID_RULE_SQL} AS bid_rule`),
       'pl.placement',
       'pl.placement_of',
       // This player quit or timed out. Their drop_reason alone can't tell: when a drop leaves one
@@ -124,6 +141,11 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
                OR coalesce(g.state -> 'droppedPlayers', '[]'::jsonb)
                     @> jsonb_build_array(jsonb_build_object('userId', gr.user_id::text)))) AS left_early`,
       ),
+      // Nobody quit or timed out: at a game's end everyone still seated gets win or loss, and each
+      // player who left gets incomplete (and in an incomplete game everyone does).
+      conn.raw(
+        `NOT EXISTS (SELECT 1 FROM game_results x WHERE x.game_id = gr.game_id AND x.outcome = 'incomplete') AS everyone_finished`,
+      ),
       'rs.exact',
       'rs.overbid',
       'rs.underbid',
@@ -134,6 +156,7 @@ function gameRows(conn: Knex | Knex.Transaction, userId: string, outcome?: GameO
     .orderBy('g.started_at', 'desc')
     .orderBy('gr.game_id', 'asc');
   if (outcome !== undefined) q.andWhere('gr.outcome', outcome);
+  if (bidRule !== undefined) q.andWhereRaw(`${BID_RULE_SQL} = ?`, [bidRule]);
   return q;
 }
 
@@ -142,14 +165,18 @@ const toTally = (r: GameRow): GameTally => ({
   finalScore: r.final_score,
   playerCount: r.player_count,
   roundCount: r.round_count,
+  // Only the standard deck is built (Camelot will need the game's deck size here).
+  maxRoundCount: Math.floor(STANDARD_DECK_SIZE / Math.max(r.player_count, 1)),
+  everyoneFinished: r.everyone_finished,
   bidRecord: { exact: r.exact, overbid: r.overbid, underbid: r.underbid },
   scoreSum: r.score_sum,
   tricksWon: r.tricks_won,
   bidErrorSum: r.bid_error_sum,
 });
 
-export async function getPlayerMetrics(userId: string): Promise<PlayerMetrics> {
-  const rows: GameRow[] = await gameRows(db, userId);
+/** The user's totals, over every finished game or only those played under one bid rule. */
+export async function getPlayerMetrics(userId: string, { bidRule }: { bidRule?: BidRule } = {}): Promise<PlayerMetrics> {
+  const rows: GameRow[] = await gameRows(db, userId, { bidRule });
   return summarize(rows.map(toTally));
 }
 
@@ -161,21 +188,24 @@ interface OpponentRow {
   outcome: GameOutcome;
 }
 
-export interface HistoryQuery {
+export interface HistoryQuery extends GameFilter {
   page: number;
   limit: number;
-  outcome?: GameOutcome;
 }
 
-export async function getHistory(userId: string, { page, limit, outcome }: HistoryQuery): Promise<HistoryPage> {
+export async function getHistory(userId: string, { page, limit, outcome, bidRule }: HistoryQuery): Promise<HistoryPage> {
   // One repeatable-read snapshot, so the total matches the rows even if a game ends meanwhile.
   return db.transaction(
     async (trx) => {
-      const countQuery = trx('game_results').where({ user_id: userId });
-      if (outcome !== undefined) countQuery.andWhere({ outcome });
+      // The bid rule is worked out per game (BID_RULE_SQL), so a filtered count goes through gameRows.
+      const countQuery: Knex.QueryBuilder =
+        bidRule === undefined
+          ? trx('game_results').where({ user_id: userId })
+          : trx.from(gameRows(trx, userId, { outcome, bidRule }).clearOrder().as('filtered'));
+      if (bidRule === undefined && outcome !== undefined) countQuery.andWhere({ outcome });
       const [{ count }] = await countQuery.count<{ count: string }[]>({ count: '*' });
 
-      const rows: GameRow[] = await gameRows(trx, userId, outcome)
+      const rows: GameRow[] = await gameRows(trx, userId, { outcome, bidRule })
         .limit(limit)
         .offset((page - 1) * limit);
 
@@ -235,6 +265,7 @@ function toEntry(r: GameRow, opponents: OpponentRow[]): GameResultEntry {
     roundsPlayed: tally.bidRecord.exact + tally.bidRecord.overbid + tally.bidRecord.underbid,
     playerCount: r.player_count,
     roundCount: r.round_count,
+    bidRule: r.bid_rule,
     playedAt: new Date(r.started_at).toISOString(),
   };
 }

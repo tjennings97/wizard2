@@ -29,7 +29,8 @@ export interface RoundPlayerResult {
 /**
  * One round's ledger: trump, bids, tricks won, and score deltas. Bids are
  * taken clockwise from the player left of the dealer; the dealer bids last.
- * Becomes read-only once `computeScores()` is called.
+ * Under blind bidding every player bids at once, in any order. Becomes
+ * read-only once `computeScores()` is called.
  */
 export class Round {
   readonly roundNumber: number;
@@ -104,9 +105,24 @@ export class Round {
     return this.bids.size === this.bidOrder.length;
   }
 
-  /** Next player to bid, or null once bidding is complete. */
+  /** True when everyone bids at once and no bid is shown until all are in. */
+  get isBlind(): boolean {
+    return this.bidRule === 'blind';
+  }
+
+  /** Next player to bid, or null once bidding is complete. Always null under blind bidding: there are no turns. */
   get currentBidderId(): string | null {
+    if (this.isBlind) return null;
     return this.bidOrder[this.bids.size] ?? null;
+  }
+
+  /** Players who have not bid yet, in bidding order. */
+  get pendingBidders(): string[] {
+    return this.bidOrder.filter((id) => !this.bids.has(id));
+  }
+
+  hasBid(playerId: string): boolean {
+    return this.bids.has(playerId);
   }
 
   get bidTotal(): number {
@@ -146,10 +162,16 @@ export class Round {
     this._awaitingDeclaration = false;
   }
 
-  /** Bids the player may legally place right now (empty if it is not their turn). */
+  /**
+   * Bids the player may legally place right now (empty if it is not their turn; under blind
+   * bidding, empty once they have bid).
+   */
   allowedBids(playerId: string): number[] {
-    if (this.isScored || this._awaitingDeclaration || this.currentBidderId !== playerId) return [];
+    if (this.isScored || this._awaitingDeclaration) return [];
     const all = Array.from({ length: this.roundNumber + 1 }, (_, i) => i);
+    // Blind: everyone bids at once and the total is not restricted.
+    if (this.isBlind) return this.tricksWon.has(playerId) && !this.bids.has(playerId) ? all : [];
+    if (this.currentBidderId !== playerId) return [];
     const isLast = this.bids.size === this.bidOrder.length - 1;
     // Uneven bidding binds the last bidder (the dealer) in every round but the first: with one
     // trick, forcing the total off 1 leaves the dealer no real choice (docs/product/game-rules.md).
@@ -175,7 +197,7 @@ export class Round {
     if (this.bids.has(playerId)) {
       throw new EngineError('ALREADY_BID', `Player ${playerId} has already bid`);
     }
-    if (this.currentBidderId !== playerId) {
+    if (!this.isBlind && this.currentBidderId !== playerId) {
       throw new EngineError('NOT_YOUR_TURN', `It is ${this.currentBidderId}'s turn to bid`);
     }
     if (!Number.isInteger(bid) || bid < 0 || bid > this.roundNumber) {
